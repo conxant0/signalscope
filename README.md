@@ -5,7 +5,7 @@ Signalscope is a real-life hide and seek project for CMSC 137. A C server takes 
 ## Folder layout
 
 - `server/` — C server. One UDP socket for position packets (id, seq, lat, lon, about once a second). One TCP socket for join, ping, caught, and round start/end.
-- `relay/` — Python WebSocket relay. It forwards messages between the browser and the C server. No game logic.
+- `relay/` — Python WebSocket relay. It forwards messages between the browser and the C server.
 - `client/` — One HTML page. It reads GPS and draws a north-up radar for 3 seconds when the seeker pings.
 
 ## How to build and run
@@ -37,8 +37,8 @@ Serve the `client/` directory over HTTPS. Use GitHub Pages with `client/` as the
 
 ## Message formats
 
-TODO: fill this in per Jira card SIG-4.
+TODO: SIG-4.
 
 ## Workflow
 
-One branch per Jira card, named after the key, like `SIG-6-tcp-join`. Open a pull request into `main`. Get a teammate to look it over if possible. A card is done when the pull request is merged, the change has been tested on a real phone, and the README is updated if it changes how to run things.
+One branch per Jira card. Open a pull request into `main`. Get a teammate to look it over (if possible). A card is done when the pull request is merged.
