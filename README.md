@@ -33,7 +33,28 @@ python relay.py
 
 ### Client
 
-Serve the `client/` directory over HTTPS. Use GitHub Pages with `client/` as the site root, or a cloudflared tunnel. The page is `client/index.html`. Browsers only expose GPS on a secure origin.
+Open the page over HTTPS with a Cloudflared Quick Tunnel. No account or domain required.
+
+Requirements:
+- Python 3.10+ and [cloudflared](https://developers.cloudflare.com/tunnel/downloads/).
+- Internet access on the laptop and phone. They do not need the same Wi-Fi.
+
+Open two terminals in the repository root. On WSL, run both commands in WSL.
+
+Terminal 1 — serve only `client/`:
+
+```sh
+python3 -m http.server 8080 --bind 127.0.0.1 --directory client
+```
+
+Terminal 2 — start the tunnel after the HTTP server starts:
+
+```sh
+cloudflared tunnel --url http://127.0.0.1:8080
+```
+
+Open the generated `https://…trycloudflare.com` URL on the phone.
+Check that no certificate warning appears. The current page is blank, titled `Signalscope`.
 
 ## Message formats
 
