@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signalscope sensor test</title>
+<style>
+  body {
+    font-family: system-ui, sans-serif;
+    margin: 0;
+    padding: 16px;
+    background: #111;
+    color: #eee;
+  }
+  h1 { font-size: 1.3rem; margin: 0 0 12px; }
+  button {
+    width: 100%;
+    padding: 14px;
+    font-size: 1.1rem;
+    border: none;
+    border-radius: 8px;
+    background: #2e7d32;
+    color: #fff;
+  }
+  button:disabled { background: #555; }
+  .card {
+    background: #1e1e1e;
+    border-radius: 8px;
+    padding: 12px;
+    margin-top: 12px;
+  }
+  .card h2 { font-size: 1rem; margin: 0 0 8px; color: #aaa; }
+  .row { display: flex; justify-content: space-between; padding: 3px 0; }
+  .row span:last-child { font-family: monospace; }
+  .warn { color: #ffb74d; }
+  .bad { color: #ef5350; }
+  .good { color: #81c784; }
+  #compass {
+    width: 120px;
+    height: 120px;
+    margin: 8px auto 0;
+    border: 2px solid #555;
+    border-radius: 50%;
+    position: relative;
+  }
+  #needle {
+    position: absolute;
+    left: 50%;
+    top: 10px;
+    width: 4px;
+    height: 50px;
+    margin-left: -2px;
+    background: #ef5350;
+    transform-origin: 50% 50px;
+  }
+  #compass .n {
+    position: absolute;
+    top: -22px;
+    width: 100%;
+    text-align: center;
+    color: #aaa;
+  }
+  #log { font-family: monospace; font-size: 0.8rem; white-space: pre-wrap; color: #aaa; }
+</style>
+</head>
+<body>
+
+<h1>Signalscope sensor test</h1>
+<p id="secure"></p>
+
+<button id="start">Start GPS + compass</button>
+
+<div class="card">
+  <h2>GPS</h2>
+  <div class="row"><span>Status</span><span id="gps-status">not started</span></div>
+  <div class="row"><span>Latitude</span><span id="lat">-</span></div>
+  <div class="row"><span>Longitude</span><span id="lon">-</span></div>
+  <div class="row"><span>Accuracy</span><span id="acc">-</span></div>
+  <div class="row"><span>Updates</span><span id="gps-count">0</span></div>
+  <div class="row"><span>Last update</span><span id="gps-age">-</span></div>
+</div>
+
+<div class="card">
+  <h2>Compass</h2>
+  <div class="row"><span>Status</span><span id="compass-status">not started</span></div>
+  <div class="row"><span>Heading</span><span id="heading">-</span></div>
+  <div class="row"><span>Source</span><span id="source">-</span></div>
+  <div id="compass"><span class="n">N</span><div id="needle"></div></div>
+  <p style="font-size:0.8rem;color:#888">The needle points where the top of the phone is facing.</p>
+</div>
+
+<div class="card">
+  <h2>Device</h2>
+  <div id="log"></div>
+</div>
+
+<script>
+// small helper so the code below stays short
+const $ = (id) => document.getElementById(id);
+
+function setStatus(id, text, cls) {
+  $(id).textContent = text;
+  $(id).className = cls || "";
+}
+
+// GPS and compass only work on https (or localhost)
+if (window.isSecureContext) {
+  $("secure").innerHTML = '<span class="good">Secure page (HTTPS or localhost), sensors allowed.</span>';
+} else {
+  $("secure").innerHTML = '<span class="bad">Not HTTPS. Open this through the tunnel or GPS/compass will be blocked.</span>';
+}
+
+$("log").textContent = navigator.userAgent;
+
+// ---------- GPS ----------
+
+let gpsCount = 0;
+let lastFixTime = null;
+
+function startGps() {
+  if (!("geolocation" in navigator)) {
+    setStatus("gps-status", "not supported", "bad");
+    return;
+  }
+  setStatus("gps-status", "waiting for fix...", "warn");
+
+  // watchPosition keeps giving us new fixes as the phone moves
+  navigator.geolocation.watchPosition(onGps, onGpsError, {
+    enableHighAccuracy: true, // use real GPS, not just wifi/cell guess
+    maximumAge: 0,            // don't reuse an old cached fix
+    timeout: 15000
+  });
+}
+
+function onGps(pos) {
+  const c = pos.coords;
+  gpsCount++;
+  lastFixTime = Date.now();
+
+  $("lat").textContent = c.latitude.toFixed(6);
+  $("lon").textContent = c.longitude.toFixed(6);
+  $("acc").textContent = "±" + Math.round(c.accuracy) + " m";
+  $("gps-count").textContent = gpsCount;
+
+  // rough guide: under 15m is fine for the game, over 30m is pretty bad
+  if (c.accuracy <= 15) setStatus("gps-status", "good", "good");
+  else if (c.accuracy <= 30) setStatus("gps-status", "ok", "warn");
+  else setStatus("gps-status", "poor accuracy", "bad");
+}
+
+function onGpsError(err) {
+  // 1 = denied, 2 = no signal, 3 = took too long
+  const msgs = {
+    1: "permission denied (check browser/site settings)",
+    2: "position unavailable (try outside)",
+    3: "timed out, still trying..."
+  };
+  setStatus("gps-status", msgs[err.code] || err.message, err.code === 3 ? "warn" : "bad");
+}
+
+// show how long ago the last fix came in, so we can tell if it froze
+setInterval(() => {
+  if (lastFixTime) {
+    $("gps-age").textContent = ((Date.now() - lastFixTime) / 1000).toFixed(1) + " s ago";
+  }
+}, 500);
+
+// ---------- Compass ----------
+
+let gotCompass = false;
+
+function showHeading(deg, source) {
+  // the browser assumes the phone is held upright, so add the screen rotation
+  const screenAngle = (screen.orientation && screen.orientation.angle) || 0;
+  deg = (deg + screenAngle + 360) % 360;
+
+  gotCompass = true;
+  $("heading").textContent = Math.round(deg) + "° " + directionName(deg);
+  $("source").textContent = source;
+  $("needle").style.transform = "rotate(" + deg + "deg)";
+  setStatus("compass-status", "working", "good");
+}
+
+function directionName(deg) {
+  const names = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+  return names[Math.round(deg / 45) % 8];
+}
+
+async function startCompass() {
+  // iPhones need a permission prompt, and it only works after a button tap
+  if (typeof DeviceOrientationEvent !== "undefined" &&
+      typeof DeviceOrientationEvent.requestPermission === "function") {
+    try {
+      const answer = await DeviceOrientationEvent.requestPermission();
+      if (answer !== "granted") {
+        setStatus("compass-status", "permission denied", "bad");
+        return;
+      }
+    } catch (e) {
+      setStatus("compass-status", "permission error: " + e.message, "bad");
+      return;
+    }
+  }
+
+  setStatus("compass-status", "waiting for data...", "warn");
+
+  // android: this event gives heading relative to real north
+  window.addEventListener("deviceorientationabsolute", (e) => {
+    if (e.alpha !== null) showHeading(360 - e.alpha, "absolute (android)");
+  });
+
+  window.addEventListener("deviceorientation", (e) => {
+    if (e.webkitCompassHeading !== undefined) {
+      // iphone gives a proper compass heading directly
+      showHeading(e.webkitCompassHeading, "webkitCompassHeading (iOS)");
+    } else if (e.absolute && e.alpha !== null) {
+      showHeading(360 - e.alpha, "absolute alpha");
+    } else if (!gotCompass && e.alpha !== null) {
+      // not tied to north, only useful as a fallback
+      setStatus("compass-status", "only relative heading (not north-based)", "warn");
+    }
+  });
+
+  // if nothing shows up after a few seconds the phone probably has no compass
+  setTimeout(() => {
+    if (!gotCompass && $("compass-status").textContent === "waiting for data...") {
+      setStatus("compass-status", "no compass data (no sensor or blocked)", "bad");
+    }
+  }, 4000);
+}
+
+$("start").addEventListener("click", () => {
+  $("start").disabled = true;
+  $("start").textContent = "Running";
+  startGps();
+  startCompass();
+});
+</script>
+</body>
+</html>
