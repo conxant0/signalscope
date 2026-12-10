@@ -56,6 +56,16 @@ cloudflared tunnel --url http://127.0.0.1:8080
 Open the generated `https://…trycloudflare.com` URL on the phone.
 Check that no certificate warning appears. The current page is blank, titled `Signalscope`.
 
+The relay needs its own HTTPS tunnel too. An HTTPS page can't open a plain `ws://` connection. Start a second tunnel to the relay port:
+
+```sh
+cloudflared tunnel --url http://127.0.0.1:<relay port>
+```
+
+Have the client connect to that URL with `wss://` instead of `https://`.
+
+Quick Tunnel URLs change every time cloudflared restarts. After each restart, update the relay URL the client uses.
+
 ## Message formats
 
 TODO: SIG-4.
