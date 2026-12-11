@@ -26,24 +26,24 @@ That writes `server/signalscope-server`. `make clean` removes the binary and obj
 ```
 cd server
 make
-./signalscope-server        # TCP port 5137
-./signalscope-server 6000   # or pick a port
+./signalscope-server        # uses port 5137
+./signalscope-server 6000   # or give it a port
 ```
 
-Test it with `nc` in two or three other terminals:
+To try it, open two or three more terminals and connect with `nc`:
 
 ```
 nc localhost 5137
 JOIN alice hunter
 ```
 
-The server replies `JOINED <id>`, then sends every connected terminal the full list: `PLAYERS <count>` and one `<id> <name> <role>` line per player.
+You get back `JOINED <id>`. Then every terminal gets the new list: a `PLAYERS <count>` line, then `<id> <name> <role>` for each player.
 
-- Role is `hunter` or `hider`. Names are 1–16 letters, digits, `_` or `-`.
-- At most 8 players and 1 hunter. Otherwise the reply is `ERROR game_full` or `ERROR hunter_taken`.
-- Other errors: `invalid_message`, `already_joined`, `line_too_long`.
-- This text format is temporary until SIG-4 is final. It all lives in `server/protocol.c`.
-- A player who closes `nc` stays on the list until the server restarts (disconnects are SIG-18).
+- The role is `hunter` or `hider`. A name is 1 to 16 letters, digits, `_` or `-`.
+- There can be 8 players and 1 hunter. After that you get `ERROR game_full` or `ERROR hunter_taken`.
+- A bad line gets `ERROR invalid_message`. Joining twice gets `ERROR already_joined`. A line over 128 characters gets you disconnected.
+- This text format is only for now, until SIG-4 is done. It all lives in `server/protocol.c`.
+- If you close `nc`, you stay on the list until the server restarts. Handling that is SIG-18.
 
 ### Relay
 
