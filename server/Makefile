@@ -7,7 +7,7 @@ SRCS = $(wildcard *.c)
 
 all: $(TARGET)
 
-$(TARGET): $(SRCS)
+$(TARGET): $(SRCS) $(wildcard *.h)
 	$(CC) $(CFLAGS) -o $(TARGET) $(SRCS)
 
 clean:
