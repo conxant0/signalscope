@@ -55,11 +55,16 @@ Serve the `client/` directory over HTTPS. Use GitHub Pages with `client/` as the
 - Start requires at least two players. The server selects one connected player as seeker. Each player has equal probability. Others become active hiders.
 - The host can be the seeker. Only the seeker can ping or report catches.
 - Catches are manual. The server checks the target's status, not distance. Caught players remain connected but inactive.
+- The server checks every active player against the play area. The area is a circle with a fixed center and radius for the round.
+- A player has 10 seconds of recorded time outside the area before disqualification. Missing or stale positions pause this timer.
+- Disqualified players remain connected but inactive. Hiders cannot appear on radar or become catch targets.
 - Host departure transfers control to the earliest-joined remaining player. Play continues unless a round-ending condition applies.
-- End reasons: `all_caught` after a catch leaves no active hiders, `host_ended`, `seeker_disconnected`, or `no_active_hiders` after the last active hider leaves.
-- Departures do not count as catches. `seeker_disconnected` takes priority if both seeker and last hider are absent.
-- No remaining players: clear the game. After a round ends, another can start.
-- Proposed default: reject joins during active rounds.
+- `all_hiders_eliminated`: no active hiders remain after a catch or disqualification.
+- `no_active_hiders`: the last active hider leaves. Departures do not count as catches.
+- `seeker_disqualified`: the seeker remains outside the play area for 10 recorded seconds.
+- If the seeker leaves or gets disqualified, the server ends the round with `seeker_disconnected` or `seeker_disqualified`, respectively.
+- If no players remain, clear the game. A new round can start after a round ends.
+- Proposed default: reject joins during an active round.
 
 ### Reliable messages
 
@@ -74,24 +79,31 @@ The relay forwards these objects unchanged between WebSocket and TCP. Browser ga
 | Server → new player | `{"type":"joined","player_id":1,"is_host":true}` |
 | Server → all players | `{"type":"players","host_player_id":1,"players":[{"player_id":1,"display_name":"Alex","status":"lobby"},{"player_id":2,"display_name":"Sam","status":"lobby"}]}` |
 | Server → all players after host departure | `{"type":"host_changed","host_player_id":2}` |
-| Host → server | `{"type":"round_start"}` |
-| Server → all players | `{"type":"round_started","seeker_id":1}` |
+| Host → server | `{"type":"round_start","area_center_latitude":14.5995,"area_center_longitude":120.9842,"area_radius_meters":100}` |
+| Server → all players | `{"type":"round_started","seeker_id":1,"area_center_latitude":14.5995,"area_center_longitude":120.9842,"area_radius_meters":100}` |
 | Seeker → server | `{"type":"ping"}` |
 | Server → seeker only | `{"type":"radar","latitude":14.5995,"longitude":120.9842,"positions":[{"player_id":2,"latitude":14.5996,"longitude":120.9843}]}` |
 | Seeker → server | `{"type":"caught","player_id":2}` |
 | Server → all players | `{"type":"player_caught","player_id":2}` |
+| Server → affected player | `{"type":"area_warning","grace_remaining_seconds":10}` |
+| Server → affected player | `{"type":"area_clear"}` |
+| Server → all players | `{"type":"player_disqualified","player_id":2}` |
 | Host → server | `{"type":"round_end"}` |
-| Server → all players | `{"type":"round_ended","reason":"all_caught"}` |
+| Server → all players | `{"type":"round_ended","reason":"seeker_disqualified"}` |
 | Server or relay → requester only | `{"type":"error","code":"invalid_message","message":"The message is invalid."}` |
 
 Field rules:
 - `display_name`: 1–24 ASCII letters, digits, spaces, underscores, or hyphens. Require at least one letter or digit. Duplicate names are valid.
-- `players`: at most 16 objects, in join order. Status: `lobby`, `seeker`, `hider`, or `caught`. Outside rounds, all statuses are `lobby`.
+- `players`: at most 16 objects, in join order. During a round, status is `seeker`, `hider`, `caught`, or `disqualified`. After a round ends, all connected players have status `lobby`.
+- `area_center_latitude` and `area_center_longitude`: decimal degrees. They use the same coordinate limits as positions.
+- `area_radius_meters`: positive finite number. It gives the area radius in meters.
+- The server measures great-circle distance in meters. A player at or inside the radius is in the area.
+- `grace_remaining_seconds`: number of whole seconds remaining in the 10-second grace period. The server rounds down.
 - `is_host`: Boolean. `players` and `positions`: arrays of objects. Coordinates: numbers. Other fields: strings unless specified as integers.
 - `radar`: top-level coordinates locate the seeker. Include only active hiders with recent positions. Empty `positions` is valid.
 - For seekers and hiders, positions are recent for five seconds after server receipt. Otherwise, they are stale.
 - Missing or stale seeker position: return `position_unavailable`.
-- Send hider coordinates only to the current seeker in a successful radar response.
+- Send hider coordinates only to the current seeker in a successful radar response. Exclude caught and disqualified hiders.
 - Show each snapshot for three seconds. A new snapshot replaces the previous one and restarts the three-second timer.
 - Clear the radar immediately on round end or disconnect.
 - The server enforces an eight-second cooldown from each successful ping, using a monotonic clock. Failed pings do not consume the cooldown.
@@ -101,11 +113,14 @@ Field rules:
 
 Notification order:
 - Join: `joined` to newcomer → `players` to all.
-- Start: `round_started` → `players`.
-- Catch: `player_caught` → `players`. If no active hiders remain: `round_ended` with `all_caught` → lobby `players`.
-- Departure: remove player → `host_changed` if needed → `round_ended` if needed → `players`.
-- Host ends round: `round_ended` → lobby `players`.
-- Send no host notification when nobody remains.
+- Start: `round_started` includes the seeker and play area, then `players` with `seeker` and `hider` statuses.
+- Catch: if active hiders remain, send `player_caught` → updated `players` snapshot. Otherwise send `player_caught` → `round_ended` with `all_hiders_eliminated` → final lobby `players` snapshot.
+- Area return: `area_clear` to the affected player. Area exit or timer resume: `area_warning` to the affected player. The warning starts or resumes the grace timer.
+- Disqualification: if the round continues, send `player_disqualified` → updated `players` snapshot. If the seeker is disqualified, send `player_disqualified` → `round_ended` with `seeker_disqualified` → final lobby `players` snapshot. If the last active hider is disqualified, use `all_hiders_eliminated` and the same order.
+- Departure with players remaining: remove player → `host_changed` if needed → `round_ended` if needed → one updated `players` snapshot. Use lobby statuses only if the round ends or no round is active. Use `seeker_disconnected` for a departing seeker. Use `no_active_hiders` when the last active hider leaves. If both conditions occur in one event, use `seeker_disconnected`.
+- If the final player leaves, clear the game and send no notification. If the departure ends the round while other players remain, send `round_ended` and one final lobby `players` snapshot.
+- Host ends round: `round_ended` → final lobby `players` snapshot.
+- For an event that ends a round, send one final lobby `players` snapshot. Do not send an intermediate snapshot. Send no host notification when nobody remains.
 
 ### Positions
 
@@ -124,6 +139,11 @@ Relay → server through UDP, with the assigned ID:
 - Browser positions must not include `player_id`.
 - `sequence_number`: integer, starts at 1, increases by one per position. Reconnect before exceeding 2147483647.
 - Coordinates: decimal degrees. Latitude: -90 to 90. Longitude: -180 to 180.
+- After each joined player’s first valid position, the server sends an initial private `area_clear` if the player is inside, or `area_warning` if outside. It sends no repeated status message while the player remains in the same state.
+- An outside position starts the timer if it is inactive. If stale GPS paused an active timer, the first fresh outside position sends a new `area_warning` with the current remaining time and resumes the timer.
+- An in-area position sends `area_clear` only when the player had an active warning. It then clears the timer.
+- The server uses a monotonic clock to count only time with a recent outside position. It pauses the timer when the latest position becomes stale and resumes it on the next valid outside position.
+- After 10 accumulated seconds outside, the server disqualifies the player. Missing or stale positions alone do not cause disqualification.
 - Drop invalid UDP packets, unknown IDs, and duplicate or older sequences. No acknowledgements or retries. New positions replace old positions.
 - Use UDP only on localhost or a trusted private network. IDs do not authenticate packets or prevent network attackers.
 
@@ -142,6 +162,7 @@ Relay → server through UDP, with the assigned ID:
 | `invalid_target` | Catch target is not an active hider |
 | `position_unavailable` | Seeker position missing or stale |
 | `ping_cooldown` | Ping before the eight-second cooldown expires |
+| `invalid_area` | Area center or radius is invalid |
 
 - Rejected requests do not change game state.
 - Relay: return errors for invalid browser positions. Server: silently drop invalid UDP packets.
