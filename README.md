@@ -21,6 +21,30 @@ make
 
 That writes `server/signalscope-server`. `make clean` removes the binary and object files.
 
+#### Running the server
+
+```
+cd server
+make
+./signalscope-server        # TCP port 5137
+./signalscope-server 6000   # or pick a port
+```
+
+Test it with `nc` in two or three other terminals:
+
+```
+nc localhost 5137
+JOIN alice hunter
+```
+
+The server replies `JOINED <id>`, then sends every connected terminal the full list: `PLAYERS <count>` and one `<id> <name> <role>` line per player.
+
+- Role is `hunter` or `hider`. Names are 1–16 letters, digits, `_` or `-`.
+- At most 8 players and 1 hunter. Otherwise the reply is `ERROR game_full` or `ERROR hunter_taken`.
+- Other errors: `invalid_message`, `already_joined`, `line_too_long`.
+- This text format is temporary until SIG-4 is final. It all lives in `server/protocol.c`.
+- A player who closes `nc` stays on the list until the server restarts (disconnects are SIG-18).
+
 ### Relay
 
 Python 3.10+.
