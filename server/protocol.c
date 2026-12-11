@@ -1,118 +1,65 @@
-#define _POSIX_C_SOURCE 200809L
-
-#include "protocol.h"
-
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
-#define TOKEN_SEPS " \t"
+#include "protocol.h"
 
-static int valid_name(const char *s)
+// Names are 1-16 letters, digits, _ or -.
+static int valid_name(const char *name)
 {
-    size_t len = strlen(s);
-    if (len == 0 || len > PLAYER_NAME_MAX)
+    int len = (int)strlen(name);
+    if (len < 1 || len > NAME_LEN)
         return 0;
-    for (size_t i = 0; i < len; i++) {
-        unsigned char c = (unsigned char)s[i];
-        if (!isalnum(c) && c != '_' && c != '-')
+    for (int i = 0; i < len; i++) {
+        unsigned char ch = (unsigned char)name[i];
+        if (!isalnum(ch) && ch != '_' && ch != '-')
             return 0;
     }
     return 1;
 }
 
-static int parse_role(const char *s, enum role *out)
+int parse_join(const char *line, char *name, enum role *role)
 {
-    if (strcmp(s, "hunter") == 0) {
-        *out = ROLE_HUNTER;
-        return 1;
-    }
-    if (strcmp(s, "hider") == 0) {
-        *out = ROLE_HIDER;
-        return 1;
-    }
-    return 0;
-}
+    // main.c never passes a line longer than LINE_LEN, so these fit.
+    char cmd[LINE_LEN + 1], who[LINE_LEN + 1], what[LINE_LEN + 1];
+    char extra;
 
-static const char *role_text(enum role r)
-{
-    return r == ROLE_HUNTER ? "hunter" : "hider";
-}
-
-struct client_msg protocol_parse(const char *line)
-{
-    struct client_msg msg;
-    memset(&msg, 0, sizeof(msg));
-    msg.type = MSG_INVALID;
-
-    /* Work on a copy because strtok_r writes into the string. */
-    char copy[PROTOCOL_LINE_MAX + 1];
-    size_t len = strlen(line);
-    if (len > PROTOCOL_LINE_MAX)
-        return msg;
-    memcpy(copy, line, len + 1);
-    if (len > 0 && copy[len - 1] == '\r')
-        copy[len - 1] = '\0';
-
-    char *save = NULL;
-    char *cmd = strtok_r(copy, TOKEN_SEPS, &save);
-    char *name = strtok_r(NULL, TOKEN_SEPS, &save);
-    char *role = strtok_r(NULL, TOKEN_SEPS, &save);
-    char *extra = strtok_r(NULL, TOKEN_SEPS, &save);
-
-    if (cmd == NULL || strcmp(cmd, "JOIN") != 0)
-        return msg;
-    if (name == NULL || role == NULL || extra != NULL)
-        return msg;
-    if (!valid_name(name) || !parse_role(role, &msg.role))
-        return msg;
-
-    memcpy(msg.name, name, strlen(name) + 1);
-    msg.type = MSG_JOIN;
-    return msg;
-}
-
-/* Turn snprintf's result into the length written, or 0 if it did not fit. */
-static size_t fits(size_t cap, int n)
-{
-    if (n < 0 || (size_t)n >= cap)
+    // We want exactly three words. If %c finds something after them,
+    // the line is wrong. A trailing \r from some terminals is skipped
+    // like any other space.
+    if (sscanf(line, "%s %s %s %c", cmd, who, what, &extra) != 3)
         return 0;
-    return (size_t)n;
-}
-
-size_t protocol_format_joined(char *out, size_t cap, int player_id)
-{
-    return fits(cap, snprintf(out, cap, "JOINED %d\n", player_id));
-}
-
-size_t protocol_format_error(char *out, size_t cap, enum error_code code)
-{
-    const char *text = "invalid_message";
-    switch (code) {
-    case ERR_INVALID_MESSAGE: text = "invalid_message"; break;
-    case ERR_LINE_TOO_LONG:   text = "line_too_long"; break;
-    case ERR_ALREADY_JOINED:  text = "already_joined"; break;
-    case ERR_GAME_FULL:       text = "game_full"; break;
-    case ERR_HUNTER_TAKEN:    text = "hunter_taken"; break;
-    }
-    return fits(cap, snprintf(out, cap, "ERROR %s\n", text));
-}
-
-size_t protocol_format_players(char *out, size_t cap,
-                               const struct player *players, int count)
-{
-    size_t used = fits(cap, snprintf(out, cap, "PLAYERS %d\n", count));
-    if (used == 0)
+    if (strcmp(cmd, "JOIN") != 0 || !valid_name(who))
         return 0;
 
+    if (strcmp(what, "hunter") == 0)
+        *role = HUNTER;
+    else if (strcmp(what, "hider") == 0)
+        *role = HIDER;
+    else
+        return 0;
+
+    strcpy(name, who);
+    return 1;
+}
+
+int format_joined(char *out, int id)
+{
+    return snprintf(out, MSG_LEN, "JOINED %d\n", id);
+}
+
+int format_error(char *out, const char *reason)
+{
+    return snprintf(out, MSG_LEN, "ERROR %s\n", reason);
+}
+
+int format_players(char *out, const struct player *players, int count)
+{
+    int len = snprintf(out, MSG_LEN, "PLAYERS %d\n", count);
     for (int i = 0; i < count; i++) {
-        size_t n = fits(cap - used,
-                        snprintf(out + used, cap - used, "%d %s %s\n",
-                                players[i].id, players[i].name,
-                                role_text(players[i].role)));
-        if (n == 0)
-            return 0;
-        used += n;
+        len += snprintf(out + len, MSG_LEN - len, "%d %s %s\n",
+                        players[i].id, players[i].name,
+                        players[i].role == HUNTER ? "hunter" : "hider");
     }
-    return used;
+    return len;
 }
