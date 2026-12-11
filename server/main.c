@@ -1,5 +1,209 @@
-/* The server goes here. */
-int main(void)
+// Signalscope server, SIG-6: players join over TCP and everyone gets
+// the player list.
+//
+// No threads. poll() waits on the listening socket and every client at
+// once, and we handle whichever one has something to read.
+//
+// Run: ./signalscope-server [port]
+
+// Linux hides the socket and poll functions under -std=c11 without this.
+#define _POSIX_C_SOURCE 200809L
+
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include "players.h"
+#include "protocol.h"
+
+#define DEFAULT_PORT 5137
+
+// More connections than players, so a 9th person can still connect and
+// be told the game is full.
+#define MAX_CLIENTS 16
+
+struct client {
+    int fd;         // -1 means this slot is free
+    int player_id;  // 0 until they join
+    char line[LINE_LEN + 1];
+    int len;        // how much of the current line we have so far
+};
+
+static struct client clients[MAX_CLIENTS];
+
+static void send_error(struct client *c, const char *reason)
 {
-    return 0;
+    char msg[MSG_LEN];
+    send(c->fd, msg, format_error(msg, reason), 0);
+}
+
+static void send_players_to_all(void)
+{
+    int count;
+    const struct player *players = players_get(&count);
+
+    char msg[MSG_LEN];
+    int len = format_players(msg, players, count);
+
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        if (clients[i].fd != -1)
+            send(clients[i].fd, msg, len, 0);
+    }
+}
+
+static void handle_line(struct client *c)
+{
+    char name[NAME_LEN + 1];
+    enum role role;
+    int id;
+
+    if (!parse_join(c->line, name, &role)) {
+        send_error(c, "invalid_message");
+        return;
+    }
+    if (c->player_id != 0) {
+        send_error(c, "already_joined");
+        return;
+    }
+
+    switch (players_add(name, role, &id)) {
+    case JOIN_FULL:
+        send_error(c, "game_full");
+        return;
+    case JOIN_HUNTER_TAKEN:
+        send_error(c, "hunter_taken");
+        return;
+    case JOIN_OK:
+        break;
+    }
+
+    c->player_id = id;
+
+    // The new player gets their ID first, then everyone gets the list.
+    char msg[MSG_LEN];
+    send(c->fd, msg, format_joined(msg, id), 0);
+    send_players_to_all();
+
+    printf("player %d joined: %s\n", id, name);
+}
+
+// Reads what the client sent. Handles every full line in it and keeps
+// any half line for next time. Returns 0 if we should close them.
+static int read_client(struct client *c)
+{
+    char buf[256];
+    int n = (int)recv(c->fd, buf, sizeof(buf), 0);
+    if (n <= 0)
+        return 0;  // they hung up, or the connection broke
+
+    for (int i = 0; i < n; i++) {
+        if (buf[i] == '\n') {
+            c->line[c->len] = '\0';
+            handle_line(c);
+            c->len = 0;
+        } else if (c->len < LINE_LEN) {
+            c->line[c->len++] = buf[i];
+        } else {
+            return 0;  // line too long, drop them
+        }
+    }
+    return 1;
+}
+
+static void close_client(struct client *c)
+{
+    printf("connection %d closed\n", c->fd);
+    close(c->fd);
+    c->fd = -1;
+    c->player_id = 0;
+    c->len = 0;
+    // SIG-18: take them off the player list here and send the new list.
+    // Until then they stay listed.
+}
+
+static void accept_client(int listener)
+{
+    int fd = accept(listener, NULL, NULL);
+    if (fd < 0)
+        return;
+
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        if (clients[i].fd == -1) {
+            clients[i].fd = fd;
+            clients[i].player_id = 0;
+            clients[i].len = 0;
+            printf("connection %d opened\n", fd);
+            return;
+        }
+    }
+    close(fd);  // every slot is taken
+}
+
+static int open_listener(int port)
+{
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+
+    // Lets us restart the server right away on the same port.
+    int yes = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
+
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    addr.sin_port = htons(port);
+
+    if (fd < 0 || bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0 ||
+        listen(fd, 8) < 0) {
+        perror("can't listen");
+        exit(1);
+    }
+    return fd;
+}
+
+int main(int argc, char **argv)
+{
+    int port = argc > 1 ? atoi(argv[1]) : DEFAULT_PORT;
+    if (port < 1 || port > 65535) {
+        fprintf(stderr, "usage: %s [port]\n", argv[0]);
+        return 1;
+    }
+
+    // Without this, sending to someone who already closed nc kills the
+    // whole server.
+    signal(SIGPIPE, SIG_IGN);
+
+    for (int i = 0; i < MAX_CLIENTS; i++)
+        clients[i].fd = -1;
+
+    int listener = open_listener(port);
+    printf("listening on TCP port %d\n", port);
+
+    for (;;) {
+        // fds[0] is the listener, fds[i + 1] is clients[i].
+        struct pollfd fds[MAX_CLIENTS + 1];
+        fds[0].fd = listener;
+        fds[0].events = POLLIN;
+        for (int i = 0; i < MAX_CLIENTS; i++) {
+            fds[i + 1].fd = clients[i].fd;  // poll() skips -1
+            fds[i + 1].events = POLLIN;
+        }
+
+        if (poll(fds, MAX_CLIENTS + 1, -1) < 0)
+            continue;
+
+        if (fds[0].revents & POLLIN)
+            accept_client(listener);
+
+        for (int i = 0; i < MAX_CLIENTS; i++) {
+            if (fds[i + 1].revents != 0 && !read_client(&clients[i]))
+                close_client(&clients[i]);
+        }
+    }
 }

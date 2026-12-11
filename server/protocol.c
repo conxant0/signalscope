@@ -1,0 +1,65 @@
+#include <ctype.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "protocol.h"
+
+// Names are 1-16 letters, digits, _ or -.
+static int valid_name(const char *name)
+{
+    int len = (int)strlen(name);
+    if (len < 1 || len > NAME_LEN)
+        return 0;
+    for (int i = 0; i < len; i++) {
+        unsigned char ch = (unsigned char)name[i];
+        if (!isalnum(ch) && ch != '_' && ch != '-')
+            return 0;
+    }
+    return 1;
+}
+
+int parse_join(const char *line, char *name, enum role *role)
+{
+    // main.c never passes a line longer than LINE_LEN, so these fit.
+    char cmd[LINE_LEN + 1], who[LINE_LEN + 1], what[LINE_LEN + 1];
+    char extra;
+
+    // We want exactly three words. If %c finds something after them,
+    // the line is wrong. A trailing \r from some terminals is skipped
+    // like any other space.
+    if (sscanf(line, "%s %s %s %c", cmd, who, what, &extra) != 3)
+        return 0;
+    if (strcmp(cmd, "JOIN") != 0 || !valid_name(who))
+        return 0;
+
+    if (strcmp(what, "hunter") == 0)
+        *role = HUNTER;
+    else if (strcmp(what, "hider") == 0)
+        *role = HIDER;
+    else
+        return 0;
+
+    strcpy(name, who);
+    return 1;
+}
+
+int format_joined(char *out, int id)
+{
+    return snprintf(out, MSG_LEN, "JOINED %d\n", id);
+}
+
+int format_error(char *out, const char *reason)
+{
+    return snprintf(out, MSG_LEN, "ERROR %s\n", reason);
+}
+
+int format_players(char *out, const struct player *players, int count)
+{
+    int len = snprintf(out, MSG_LEN, "PLAYERS %d\n", count);
+    for (int i = 0; i < count; i++) {
+        len += snprintf(out + len, MSG_LEN - len, "%d %s %s\n",
+                        players[i].id, players[i].name,
+                        players[i].role == HUNTER ? "hunter" : "hider");
+    }
+    return len;
+}
