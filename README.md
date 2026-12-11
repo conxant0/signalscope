@@ -66,6 +66,17 @@ Have the client connect to that URL with `wss://` instead of `https://`.
 
 Quick Tunnel URLs change every time cloudflared restarts. After each restart, update the relay URL the client uses.
 
+### Sensor test page
+
+`client/sensors.html` checks that a phone's GPS and compass work. It doesn't talk to the relay or server.
+
+1. Start the HTTP server and tunnel as above.
+2. On the phone, open `https://…trycloudflare.com/sensors.html`.
+3. Tap **Start GPS + compass** and allow location (and motion on iPhone).
+4. Go outside for a real GPS fix. Accuracy under ~15 m is good for the game.
+
+The page shows latitude, longitude, accuracy, update count, compass heading, and the browser's user agent. If the compass shows "only relative heading", that phone can't give a north-based heading.
+
 ## Message formats
 
 TODO: SIG-4.
