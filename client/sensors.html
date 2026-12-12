@@ -94,6 +94,7 @@
   <div id="log"></div>
 </div>
 
+<script src="sensors.js"></script>
 <script>
 // small helper so the code below stays short
 const $ = (id) => document.getElementById(id);
@@ -112,128 +113,48 @@ if (window.isSecureContext) {
 
 $("log").textContent = navigator.userAgent;
 
-// ---------- GPS ----------
-
 let gpsCount = 0;
-let lastFixTime = null;
 
-function startGps() {
-  if (!("geolocation" in navigator)) {
-    setStatus("gps-status", "not supported", "bad");
-    return;
-  }
-  setStatus("gps-status", "waiting for fix...", "warn");
-
-  // watchPosition keeps giving us new fixes as the phone moves
-  navigator.geolocation.watchPosition(onGps, onGpsError, {
-    enableHighAccuracy: true, // use real GPS, not just wifi/cell guess
-    maximumAge: 0,            // don't reuse an old cached fix
-    timeout: 15000
-  });
-}
-
-function onGps(pos) {
-  const c = pos.coords;
+function onGps(fix) {
   gpsCount++;
-  lastFixTime = Date.now();
-
-  $("lat").textContent = c.latitude.toFixed(6);
-  $("lon").textContent = c.longitude.toFixed(6);
-  $("acc").textContent = "±" + Math.round(c.accuracy) + " m";
+  $("lat").textContent = fix.lat.toFixed(6);
+  $("lon").textContent = fix.lon.toFixed(6);
+  $("acc").textContent = "±" + Math.round(fix.accuracy) + " m";
   $("gps-count").textContent = gpsCount;
 
   // rough guide: under 15m is fine for the game, over 30m is pretty bad
-  if (c.accuracy <= 15) setStatus("gps-status", "good", "good");
-  else if (c.accuracy <= 30) setStatus("gps-status", "ok", "warn");
+  if (fix.accuracy <= 15) setStatus("gps-status", "good", "good");
+  else if (fix.accuracy <= 30) setStatus("gps-status", "ok", "warn");
   else setStatus("gps-status", "poor accuracy", "bad");
 }
 
 function onGpsError(err) {
-  // 1 = denied, 2 = no signal, 3 = took too long
-  const msgs = {
-    1: "permission denied (check browser/site settings)",
-    2: "position unavailable (try outside)",
-    3: "timed out, still trying..."
-  };
-  setStatus("gps-status", msgs[err.code] || err.message, err.code === 3 ? "warn" : "bad");
+  setStatus("gps-status", Sensors.gpsErrorText(err), err.code === 3 ? "warn" : "bad");
 }
 
-// show how long ago the last fix came in, so we can tell if it froze
-setInterval(() => {
-  if (lastFixTime) {
-    $("gps-age").textContent = ((Date.now() - lastFixTime) / 1000).toFixed(1) + " s ago";
-  }
-}, 500);
-
-// ---------- Compass ----------
-
-let gotCompass = false;
-
-function showHeading(deg, source) {
-  // the browser assumes the phone is held upright, so add the screen rotation
-  const screenAngle = (screen.orientation && screen.orientation.angle) || 0;
-  deg = (deg + screenAngle + 360) % 360;
-
-  gotCompass = true;
-  $("heading").textContent = Math.round(deg) + "° " + directionName(deg);
+function onHeading(deg, source) {
+  $("heading").textContent = Math.round(deg) + "° " + Sensors.directionName(deg);
   $("source").textContent = source;
   $("needle").style.transform = "rotate(" + deg + "deg)";
   setStatus("compass-status", "working", "good");
 }
 
-function directionName(deg) {
-  const names = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-  return names[Math.round(deg / 45) % 8];
+function onCompassStatus(text, ok) {
+  setStatus("compass-status", text, ok === false ? "bad" : "warn");
 }
 
-async function startCompass() {
-  // iPhones need a permission prompt, and it only works after a button tap
-  if (typeof DeviceOrientationEvent !== "undefined" &&
-      typeof DeviceOrientationEvent.requestPermission === "function") {
-    try {
-      const answer = await DeviceOrientationEvent.requestPermission();
-      if (answer !== "granted") {
-        setStatus("compass-status", "permission denied", "bad");
-        return;
-      }
-    } catch (e) {
-      setStatus("compass-status", "permission error: " + e.message, "bad");
-      return;
-    }
+// show how long ago the last fix came in, so we can tell if it froze
+setInterval(() => {
+  if (Sensors.gps) {
+    $("gps-age").textContent = ((Date.now() - Sensors.gps.time) / 1000).toFixed(1) + " s ago";
   }
-
-  setStatus("compass-status", "waiting for data...", "warn");
-
-  // android: this event gives heading relative to real north
-  window.addEventListener("deviceorientationabsolute", (e) => {
-    if (e.alpha !== null) showHeading(360 - e.alpha, "absolute (android)");
-  });
-
-  window.addEventListener("deviceorientation", (e) => {
-    if (e.webkitCompassHeading !== undefined) {
-      // iphone gives a proper compass heading directly
-      showHeading(e.webkitCompassHeading, "webkitCompassHeading (iOS)");
-    } else if (e.absolute && e.alpha !== null) {
-      showHeading(360 - e.alpha, "absolute alpha");
-    } else if (!gotCompass && e.alpha !== null) {
-      // not tied to north, only useful as a fallback
-      setStatus("compass-status", "only relative heading (not north-based)", "warn");
-    }
-  });
-
-  // if nothing shows up after a few seconds the phone probably has no compass
-  setTimeout(() => {
-    if (!gotCompass && $("compass-status").textContent === "waiting for data...") {
-      setStatus("compass-status", "no compass data (no sensor or blocked)", "bad");
-    }
-  }, 4000);
-}
+}, 500);
 
 $("start").addEventListener("click", () => {
   $("start").disabled = true;
   $("start").textContent = "Running";
-  startGps();
-  startCompass();
+  setStatus("gps-status", "waiting for fix...", "warn");
+  Sensors.start({ onGps, onGpsError, onHeading, onCompassStatus });
 });
 </script>
 </body>

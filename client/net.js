@@ -1,0 +1,109 @@
+// Talks to the relay over a WebSocket.
+//
+// This is the only client file that knows what messages look like on the
+// wire. For now it uses the server's temporary text format (see
+// server/protocol.c). When SIG-4 is done, only the format and parse parts
+// below need to change.
+//
+//   phone -> server:   JOIN <name> <role>
+//   phone -> server:   POS <seq> <lat> <lon> [heading]   (heading only for the hunter)
+//   server -> phone:   JOINED <id>
+//   server -> phone:   PLAYERS <count>, then "<id> <name> <role>" per player
+//   server -> phone:   ERROR <reason>
+
+const Net = {
+  ws: null,
+  handlers: {},
+  buffer: "",
+  playersLeft: 0,   // how many player lines we still expect after PLAYERS
+  playersList: []
+};
+
+// handlers: onOpen, onClose, onJoined(id), onPlayers(list), onError(reason), onOther(line)
+Net.connect = function (url, handlers) {
+  Net.handlers = handlers || {};
+  Net.buffer = "";
+  Net.playersLeft = 0;
+
+  const ws = new WebSocket(url);
+  Net.ws = ws;
+
+  // ignore events from an old socket we already replaced
+  ws.onopen = () => { if (ws === Net.ws) Net._call("onOpen"); };
+  ws.onclose = () => { if (ws === Net.ws) { Net.ws = null; Net._call("onClose"); } };
+  ws.onerror = () => {};  // onclose always follows, so we handle it there
+  ws.onmessage = (e) => { if (ws === Net.ws) Net._receive(String(e.data)); };
+};
+
+// closes on purpose, so no onClose call
+Net.close = function () {
+  const ws = Net.ws;
+  Net.ws = null;
+  if (ws) ws.close();
+};
+
+Net.isOpen = function () {
+  return Net.ws !== null && Net.ws.readyState === WebSocket.OPEN;
+};
+
+Net._send = function (text) {
+  if (Net.isOpen()) Net.ws.send(text);
+};
+
+Net._call = function (name, arg) {
+  if (Net.handlers[name]) Net.handlers[name](arg);
+};
+
+// ---------- formats (swap these when SIG-4 is done) ----------
+
+Net.sendJoin = function (name, role) {
+  Net._send("JOIN " + name + " " + role);
+};
+
+Net.sendPosition = function (seq, lat, lon, heading) {
+  // 6 decimals is about 10 cm, way finer than GPS anyway
+  let msg = "POS " + seq + " " + lat.toFixed(6) + " " + lon.toFixed(6);
+  if (heading !== null && heading !== undefined) msg += " " + Math.round(heading);
+  Net._send(msg);
+};
+
+// ---------- parsing ----------
+
+Net._receive = function (text) {
+  // the relay might send one line per message, or a few lines at once,
+  // with or without the newline. Make sure each chunk ends a line.
+  if (!text.endsWith("\n")) text += "\n";
+  Net.buffer += text;
+
+  let nl;
+  while ((nl = Net.buffer.indexOf("\n")) !== -1) {
+    const line = Net.buffer.slice(0, nl).trim();
+    Net.buffer = Net.buffer.slice(nl + 1);
+    if (line !== "") Net._handleLine(line);
+  }
+};
+
+Net._handleLine = function (line) {
+  const parts = line.split(" ");
+
+  // we're in the middle of a player list
+  if (Net.playersLeft > 0) {
+    Net.playersList.push({ id: Number(parts[0]), name: parts[1], role: parts[2] });
+    Net.playersLeft--;
+    if (Net.playersLeft === 0) Net._call("onPlayers", Net.playersList);
+    return;
+  }
+
+  if (parts[0] === "JOINED") {
+    Net._call("onJoined", Number(parts[1]));
+  } else if (parts[0] === "PLAYERS") {
+    Net.playersList = [];
+    Net.playersLeft = Number(parts[1]);
+    if (Net.playersLeft === 0) Net._call("onPlayers", []);
+  } else if (parts[0] === "ERROR") {
+    Net._call("onError", parts[1]);
+  } else {
+    // anything else (round start, sonar, etc) goes to whoever handles it later
+    Net._call("onOther", line);
+  }
+};
