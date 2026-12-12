@@ -74,6 +74,8 @@ async def handler(ws):
                     print(f"{who}: {line}")
                 else:
                     await ws.send("ERROR invalid_message\n")
+    except websockets.ConnectionClosed:
+        pass  # phone locked or lost signal without saying bye, that's fine
     finally:
         # unlike the real server for now, drop them from the list right away
         p = players.pop(ws, None)
