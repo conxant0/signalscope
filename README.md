@@ -78,7 +78,7 @@ cloudflared tunnel --url http://127.0.0.1:8080
 ```
 
 Open the generated `https://…trycloudflare.com` URL on the phone.
-Check that no certificate warning appears. The current page is blank, titled `Signalscope`.
+Check that no certificate warning appears. You should see the Signalscope join screen.
 
 The relay needs its own HTTPS tunnel too. An HTTPS page can't open a plain `ws://` connection. Start a second tunnel to the relay port:
 
@@ -100,6 +100,36 @@ Quick Tunnel URLs change every time cloudflared restarts. After each restart, up
 4. Go outside for a real GPS fix. Accuracy under ~15 m is good for the game.
 
 The page shows latitude, longitude, accuracy, update count, compass heading, and the browser's user agent. If the compass shows "only relative heading", that phone can't give a north-based heading.
+
+### Join screen and sending position
+
+`client/index.html` is the game page. Enter a name, pick Hunter or Hider, paste the relay URL, and tap **Join**. After joining, the phone sends its position every 2 s. The hunter's position also carries the compass heading.
+
+- `client/sensors.js`: GPS and compass, shared with `sensors.html`.
+- `client/net.js`: the WebSocket connection. It's the only client file that knows the message format, so only this file changes when SIG-4 is done.
+- `client/join.js`: the join screen and the 2 s sending loop.
+
+The relay URL can also go in the link, like `https://…trycloudflare.com/?relay=wss://…trycloudflare.com`, so teammates don't have to type it. The page remembers the last one used.
+
+For now the page uses the server's temporary text format:
+
+```
+JOIN <name> <role>                  -> JOINED <id>, then PLAYERS
+POS <seq> <lat> <lon> [heading]     heading only from the hunter
+```
+
+`seq` starts at 1 and goes up by one per position. It starts over after a reconnect, since the server gives a new ID.
+
+#### Testing without the real relay
+
+`tools/fake_relay.py` pretends to be the relay and server. It answers `JOIN` like the server does and prints every `POS` it gets. Delete it once the real relay (SIG-9) works.
+
+```
+pip install -r relay/requirements.txt
+python tools/fake_relay.py          # ws://127.0.0.1:8765
+```
+
+On the laptop, open `http://localhost:8080` and the relay URL is filled in for you. For a phone, tunnel port 8765 too and use that `wss://` link.
 
 ## Message formats
 
