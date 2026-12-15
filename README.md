@@ -1,12 +1,12 @@
 # Signalscope
 
-Signalscope is a real-life hide-and-seek project for CMSC 137. Phones send position updates and game messages to a C server. A Python relay passes game messages between the server and browser. The hunter's phone plays a sonar beep that speeds up as distance to the nearest hider decreases. It changes tone when the hunter faces that hider.
+Signalscope is a real-life hide-and-seek game for CMSC 137. One player hunts while the others hide. The hunter’s phone beeps faster as the nearest hider gets closer. The tone changes when the hunter faces that hider.
 
 ## Folder layout
 
-- `server/` — C server. One UDP socket receives position packets. One TCP socket handles joins, sonar queries, self-reported catches, and round events.
-- `relay/` — Python WebSocket relay. It passes game messages between the browser and C server.
-- `client/` — One HTML page. It reads GPS and compass heading. It plays the hunter's sonar beep. The beep speeds up as distance to the nearest hider decreases. It changes tone when the hunter faces that hider.
+- `server/` — The C server runs the game with one TCP listening socket and one UDP socket.
+- `relay/` — The Python relay connects each browser to the server. It makes no game decisions.
+- `client/` — One HTML page reads GPS and compass data, plays sonar, and shows the result.
 
 ## How to build and run
 
@@ -37,97 +37,102 @@ Serve the `client/` directory over HTTPS. Use GitHub Pages with `client/` as the
 
 ## Message formats
 
-### How a round works
+SIG-4 defines the text protocol below. The examples use Alex (1), Sam (2), and Jo (3).
 
-- **Start.** The first player to join starts the round. A round can start only when at least two players have joined. Before each round, the server randomly chooses one joined player as the hunter. Every player has an equal chance, including the player who starts the round. All other players hide. A round lasts 10 minutes by default.
-- **Search.** Every 2 seconds, the hunter’s phone asks how far away the nearest hider is and whether the hunter faces that hider. The closer the hunter gets, the faster the phone beeps. The tone changes when the hunter points the phone within 30° of that hider’s direction.
-- **Report a catch.** Each hider taps “I'm caught” on their own phone. The game does not use GPS or QR codes to detect catches.
-- **Stay inside the circle.** The server warns a player as soon as it detects that they are outside. The server disqualifies the player after 10 consecutive seconds outside. Returning sooner resets the count. This delay allows for brief GPS errors.
-- **See the result.** The hunter wins when every hider is caught or disqualified. The hiders win if time runs out first. Each phone shows whether its player won or lost.
+### Game rules
 
-The team can adjust the round length, the intervals for GPS updates and sonar requests, and the facing angle. A server configuration file sets the circle’s center and radius.
+- The first player to join starts the round. At least two players must join. Nobody chooses a role at join time.
+- At each start, the server randomly picks one hunter. Everyone has an equal chance, including the starter. Everyone else hides.
+- Hiders tap “I'm caught” on their own phones. Neither GPS nor QR codes determine catches.
+- The hunter wins when no hiders remain in play. The hiders win if time expires first.
 
-**Project choices beyond the proposal:**
+The defaults are 10 minutes per round, 2 seconds between position updates and sonar queries, and a 30° facing angle. The team can adjust each setting.
 
-- Sonar skips hiders who are caught, disqualified, or marked as gone.
-- If the server disqualifies the hunter, the round ends and the hiders win.
+### Transport
 
-### How messages travel
+- Use UTF-8 text. Separate fields with spaces. Match the capitalization and field order below. Replace `<fields>` with values. Brackets mark optional fields.
+- **Browser and relay:** Send one line per WebSocket text message (`wss://` over HTTPS). A final newline is optional.
+- **TCP:** The relay opens one connection per browser. The server identifies the sender by that connection. End each line with `\n`. Buffer partial lines and process each complete line in order.
+- **UDP:** The relay sends one `POS` line per datagram without a newline. All other messages use TCP through the relay.
 
-Each phone’s browser talks to a Python relay over WebSocket (`wss://` for HTTPS pages). Only the C server applies the game rules. The relay uses two ways to communicate with the server:
+### Joining and starting
 
-- **TCP** carries game messages in order. Each browser has its own TCP connection through the relay, so the server knows who sent each request.
-- **UDP** carries position updates. Each update has a number so the server can ignore updates that arrive late.
-
-The examples use JSON, a text format that pairs field names with values. The message and field names are suggestions, not requirements from the proposal.
-
-- Send one UTF-8 JSON object per WebSocket text message or UDP packet. The `type` string names the message.
-- On TCP, end each object with a newline (`\n`). Do not insert line breaks inside an object. A single read can contain part of a message or several messages.
-- Check that each message contains valid JSON and that its fields match the required types.
-
-### Game messages (TCP)
-
-All messages pass through the relay. In this three-player example, Alex joins first and starts the round after two others join. The server chooses player 2 as the hunter.
-
-| What happens | Sender → recipient | JSON example |
+| From → to | Format | Example |
 | --- | --- | --- |
-| Alex joins (first message) | Phone → server | `{"type":"join","display_name":"Alex"}` |
-| The server assigns Alex an ID | Server → Alex | `{"type":"joined","player_id":1}` |
-| Alex requests a start | First player → server | `{"type":"round_start"}` |
-| The round starts | Server → all players | `{"type":"round_started","hunter_id":2,"duration_seconds":600,"area_center_latitude":14.5995,"area_center_longitude":120.9842,"area_radius_meters":100}` |
-| The hunter’s phone asks for a sonar reading | Hunter → server | `{"type":"sonar_query"}` |
-| The hunter faces the nearest hider, 25.4 meters away | Server → hunter only | `{"type":"sonar_result","distance_meters":25.4,"is_facing_hider":true}` |
-| Alex taps “I'm caught” | Hider → server | `{"type":"self_caught"}` |
-| The server tells everyone Alex is out | Server → all players | `{"type":"player_caught","player_id":1}` |
-| Player 3 leaves the circle | Server → player 3 only | `{"type":"area_warning"}` |
-| Player 3 stays outside for 10 consecutive seconds | Server → all players | `{"type":"player_disqualified","player_id":3}` |
+| Phone → server | `JOIN <name>` | `JOIN Alex` |
+| Server → new player | `JOINED <id>` | `JOINED 1` |
+| Server → all players | `PLAYERS <count>` followed by `<id> <name> <status>` per player | See below |
+| First player → server | `START` | `START` |
+| Server → all players | `ROUND_START <seconds> <hunter_id> <center_lat> <center_lon> <radius_m>` | `ROUND_START 600 2 14.5995 120.9842 100` |
 
-### Round results (TCP)
+Send `JOIN` first. Names use 1–16 ASCII letters, digits, underscores, or hyphens. The lobby holds up to 8 players. Each successful join gets a new positive integer ID.
 
-The server sends `round_ended` to everyone when the round ends. If a catch or disqualification ends the round, the server sends that notice first.
+The server sends `JOINED` privately, then broadcasts the full list in join order. Read exactly `count` player lines after the header:
 
-In the example, play continues after Alex reports the catch. When the server disqualifies player 3, it sends `player_disqualified` followed by `round_ended`. The hunter wins because both hiders are out.
+```text
+PLAYERS 3
+1 Alex lobby
+2 Sam lobby
+3 Jo lobby
+```
 
-| What ended the round | JSON example |
+The first player on the list can start the round. The server sends `ROUND_START`, then `PLAYERS` with each role. Each phone compares its ID with `hunter_id` to determine its role. The server controls the timer. Phones use `seconds` only for the on-screen countdown.
+
+The server broadcasts a new list after each join, departure, round start, or status change. Status is `lobby`, `hunter`, `hider`, `gone`, `caught`, or `disqualified`.
+
+### Positions and sonar
+
+After joining, send a fresh GPS reading about every 2 seconds. The relay inserts the ID from `JOINED` and drops positions before that reply.
+
+| From → to | Format | Example |
+| --- | --- | --- |
+| Phone → relay | `POS <seq> <lat> <lon> [heading]` | `POS 1 14.5995 120.9842 90` |
+| Relay → server | `POS <id> <seq> <lat> <lon> [heading]` | `POS 2 1 14.5995 120.9842 90` |
+| Hunter → server | `SONAR` | `SONAR` |
+| Server → hunter only | `SONAR <meters> <yes_or_no>` | `SONAR 25.4 yes` |
+| Server → hunter only | `SONAR none no` | `SONAR none no` |
+
+- Start `seq` at 1 per join. Increase it by 1 per update, including across rounds. The server keeps only the highest sequence per player.
+- Use decimal degrees for positions and the circle center. Latitude ranges from −90 to 90, longitude from −180 to 180.
+- Only the hunter includes a heading. Measure clockwise from north (0°) through east (90°), below 360°. Omit it if unavailable.
+- After 5 seconds without a new valid position during play, the server marks the player `gone`. Count from the last accepted update, or round start if none. The round continues. The next valid update restores the role. Caught and disqualified players never become `gone`.
+- Every 2 seconds during play, the hunter requests one reading. The server replies once with the nonnegative distance in meters to the nearest active hider. Ignore gone, caught, and disqualified hiders.
+- Reply `yes` if the smallest angle between heading and bearing is at most 30°, otherwise `no`. For example, 350° and 10° differ by 20°.
+- If the hunter lacks a fresh position or heading, or no hider has a usable position, reply `SONAR none no`. Stop the beep until a valid reading arrives.
+
+### Round events and results
+
+The server reads the circle center and positive radius in meters from its configuration file. The boundary counts as inside.
+
+| From → to | Message | Meaning |
+| --- | --- | --- |
+| Hider → server | `CAUGHT` | Report your own catch. |
+| Server → all players | `CAUGHT 1` | Player 1 is out. |
+| Server → affected player | `AREA_WARN 10` | Return within 10 whole seconds, rounded up. |
+| Server → affected player | `AREA_CLEAR` | Back inside. Dismiss the warning. |
+| Server → all players | `DISQUALIFIED 3` | Player 3 is out. |
+
+During play, warn immediately on exit. Pause the outside timer when the position becomes stale. A fresh outside reading resumes it with `AREA_WARN <seconds_left>`. Returning inside resets it. Disqualify after 10 counted seconds outside. Caught and disqualified players wait for the result.
+
+| Trigger | Server → all players |
 | --- | --- |
-| The last hider is caught or disqualified | `{"type":"round_ended","reason":"all_hiders_out","winner":"hunter"}` |
-| Time runs out | `{"type":"round_ended","reason":"time_expired","winner":"hiders"}` |
-| The server disqualifies the hunter (project choice) | `{"type":"round_ended","reason":"hunter_disqualified","winner":"hiders"}` |
+| Last remaining hider caught or disqualified | `ROUND_END hunter all_hiders_out` |
+| Last remaining hider disconnects (forfeit) | `ROUND_END hunter hider_forfeit` |
+| Time expires | `ROUND_END hiders time_expired` |
+| Hunter disqualified | `ROUND_END hiders hunter_disqualified` |
+| Hunter disconnects | `ROUND_END hiders hunter_disconnected` |
 
-### Position updates (UDP)
+Send any `CAUGHT` or `DISQUALIFIED` notice first, then `ROUND_END <winner> <reason>`. Each phone stops sonar and shows a win or loss based on its round role. The server resets the round and sends one final `PLAYERS` list with everyone in the lobby. Send no `PLAYERS` list between the notice and `ROUND_END`.
 
-By default, each phone sends its location about every 2 seconds. The browser omits `player_id`. The relay adds the ID from `joined` before it sends the packet to the server.
+### Errors and disconnects
 
-Hider’s phone to relay:
-
-```json
-{"type":"position","sequence_number":1,"latitude":14.5995,"longitude":120.984436}
-```
-
-Hunter’s phone to relay:
-
-```json
-{"type":"position","sequence_number":1,"latitude":14.5995,"longitude":120.9842,"heading_degrees":90}
-```
-
-The same hunter update from relay to server:
-
-```json
-{"type":"position","player_id":2,"sequence_number":1,"latitude":14.5995,"longitude":120.9842,"heading_degrees":90}
-```
-
-- Only the hunter sends `heading_degrees`, a compass reading from 0° up to but not including 360°.
-- Each phone increases `sequence_number` with each update. This number must be a positive integer. The server keeps only the latest update per player and ignores duplicate or lower numbers.
-- After 5 seconds without a position update from a player, the server marks that player as gone. The server must keep running if a phone disconnects.
-
-### Field guide
-
-- `display_name` is the player’s name as text. The server assigns each player an integer `player_id`. Each phone compares its ID with `hunter_id` to determine its player’s role.
-- `duration_seconds` is a positive whole number. The default is 600 seconds.
-- `latitude` and `area_center_latitude` range from −90 to 90. `longitude` and `area_center_longitude` range from −180 to 180. All four use decimal degrees.
-- `area_radius_meters` measures the distance from the center to the edge of the circle. `distance_meters` measures the distance from the hunter to the nearest hider that sonar can detect. Both are numbers in meters.
-- For `is_facing_hider`, the server compares the hunter’s heading with the direction to the nearest hider that sonar can detect. By default, a difference of 30° or less means `true`. A larger difference means `false`.
+- Reject joins during play, including reconnects. Rejoin in the lobby with a new ID.
+- For an invalid request, send `ERROR <reason>` only to the sender. Rejections never change game state.
+- Reasons: `invalid_message` (bad syntax), `already_joined`, `game_full`, `not_authorized` (wrong player or role), `not_enough_players`, `round_in_progress` (join or start during play), and `round_not_active` (`CAUGHT` or `SONAR` outside play).
+- Silently drop malformed UDP packets, unknown IDs, and duplicate or older sequences.
+- Closing either WebSocket or TCP closes both. Remove the player and keep the server running. The earliest remaining player becomes the starter. A `gone` player still counts as in play until caught, disqualified, or disconnected.
+- If everyone leaves, clear the game without sending messages.
 
 ## Workflow
 
-One branch per Jira card. Open a pull request into `main`. Get a teammate to look it over (if possible). A card is done when the pull request is merged.
+Use one branch per Jira card. Open a pull request into `main` and ask a teammate for review when possible. Test on a real phone and update this README if the run steps change. Close the card after those checks and the merge.
