@@ -24,9 +24,24 @@ enum join_result players_add(const char *name, enum role role, int *id)
     strncpy(p->name, name, NAME_LEN);
     p->name[NAME_LEN] = '\0';
     p->role = role;
+    p->caught = 0;
 
     *id = p->id;
     return JOIN_OK;
+}
+
+void players_set_caught(int id)
+{
+    for (int i = 0; i < count; i++) {
+        if (players[i].id == id)
+            players[i].caught = 1;
+    }
+}
+
+void players_reset_caught(void)
+{
+    for (int i = 0; i < count; i++)
+        players[i].caught = 0;
 }
 
 void players_remove(int id)
