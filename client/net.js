@@ -7,16 +7,25 @@
 //
 //   phone -> server:   JOIN <name> <role>
 //   phone -> server:   POS <seq> <lat> <lon> [heading]   (heading only for the hunter)
+//   phone -> server:   SONAR
 //   server -> phone:   JOINED <id>
 //   server -> phone:   PLAYERS <count>, then "<id> <name> <role>" per player
+//   server -> phone:   SONAR <distance_m|none> <yes|no>
 //   server -> phone:   ERROR <reason>
 
 const Net = {
   ws: null,
   handlers: {},
+  listeners: {},
   buffer: "",
   playersLeft: 0,   // how many player lines we still expect after PLAYERS
   playersList: []
+};
+
+// Extra scripts (SIG-11, SIG-12) can subscribe without overwriting join.js handlers.
+Net.on = function (name, fn) {
+  if (!Net.listeners[name]) Net.listeners[name] = [];
+  Net.listeners[name].push(fn);
 };
 
 // handlers: onOpen, onClose, onJoined(id), onPlayers(list), onError(reason), onOther(line)
@@ -52,6 +61,10 @@ Net._send = function (text) {
 
 Net._call = function (name, arg) {
   if (Net.handlers[name]) Net.handlers[name](arg);
+  const list = Net.listeners[name];
+  if (list) {
+    for (const fn of list) fn(arg);
+  }
 };
 
 // ---------- formats (swap these when SIG-4 is done) ----------
@@ -65,6 +78,10 @@ Net.sendPosition = function (seq, lat, lon, heading) {
   let msg = "POS " + seq + " " + lat.toFixed(6) + " " + lon.toFixed(6);
   if (heading !== null && heading !== undefined) msg += " " + Math.round(heading);
   Net._send(msg);
+};
+
+Net.sendSonar = function () {
+  Net._send("SONAR");
 };
 
 // ---------- parsing ----------
@@ -100,6 +117,10 @@ Net._handleLine = function (line) {
     Net.playersList = [];
     Net.playersLeft = Number(parts[1]);
     if (Net.playersLeft === 0) Net._call("onPlayers", []);
+  } else if (parts[0] === "SONAR") {
+    const dist = parts[1] === "none" ? null : Number(parts[1]);
+    const facing = parts[2] === "yes";
+    Net._call("onSonar", { distance: Number.isFinite(dist) ? dist : null, facing });
   } else if (parts[0] === "ERROR") {
     Net._call("onError", parts[1]);
   } else {

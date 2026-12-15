@@ -18,6 +18,17 @@ NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,16}$")
 
 players = {}  # websocket -> {"id", "name", "role"}
 next_id = 1
+sonar_step = 0
+FAKE_SONAR = [
+    (80, "no"),
+    (60, "no"),
+    (40, "yes"),
+    (25, "yes"),
+    (12, "yes"),
+    (5, "yes"),
+    (15, "no"),
+    (35, "no"),
+]
 
 
 def player_list_msg():
@@ -72,6 +83,16 @@ async def handler(ws):
                     p = players.get(ws)
                     who = f"player {p['id']} {p['name']}" if p else "not joined"
                     print(f"{who}: {line}")
+                elif parts[0] == "SONAR":
+                    global sonar_step
+                    p = players.get(ws)
+                    if not p or p["role"] != "hunter":
+                        await ws.send("ERROR not_authorized\n")
+                        continue
+                    dist, facing = FAKE_SONAR[sonar_step % len(FAKE_SONAR)]
+                    sonar_step += 1
+                    print(f"sonar -> {dist} m, facing={facing}")
+                    await ws.send(f"SONAR {dist} {facing}\n")
                 else:
                     await ws.send("ERROR invalid_message\n")
     except websockets.ConnectionClosed:
