@@ -7,9 +7,10 @@
 <style>
   body {
     font-family: system-ui, sans-serif;
-    margin: 0;
+    margin: 0 auto;
+    max-width: 480px;
     padding: 16px;
-    background: #111;
+    background: #0d1117;
     color: #eee;
   }
   h1 { font-size: 1.4rem; margin: 0 0 16px; }
@@ -47,9 +48,81 @@
     color: #fff;
   }
   button:disabled { background: #555; }
-  .btn-danger { background: #c62828; }
-  .banner-warn { border: 1px solid #ffb74d; background: #2b2112; }
-  .outcome { font-size: 1.6rem; font-weight: 700; margin: 4px 0 8px; }
+  .btn-danger {
+    background: linear-gradient(135deg, #d32f2f, #b71c1c);
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.1s, box-shadow 0.2s;
+    box-shadow: 0 4px 14px rgba(211, 47, 47, 0.35);
+  }
+  .btn-danger:active:not(:disabled) { transform: scale(0.98); }
+  .btn-danger.confirming {
+    background: linear-gradient(135deg, #f57c00, #e65100);
+    box-shadow: 0 4px 16px rgba(245, 124, 0, 0.45);
+  }
+  .banner-warn {
+    border: 1px solid #ffb74d;
+    background: #2b2112;
+    animation: warn-pulse 1.2s ease-in-out infinite;
+  }
+  .card-live { border: 1px solid #2e7d32; }
+  .card-win { border: 1px solid #81c784; background: #132617; text-align: center; }
+  .card-lose { border: 1px solid #ef5350; background: #2a1414; text-align: center; }
+  .card-dq { border: 1px solid #ef5350; background: #2a1414; text-align: center; }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #262c36;
+    color: #ccc;
+    margin-bottom: 10px;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #81c784;
+    animation: dot-blink 1.4s infinite;
+  }
+  .dot-warn { background: #ffb74d; }
+  .timer-hero {
+    font-family: monospace;
+    font-size: 2.6rem;
+    font-weight: 700;
+    text-align: center;
+    letter-spacing: 0.04em;
+    margin: 6px 0 10px;
+  }
+  .bar-track {
+    height: 8px;
+    border-radius: 999px;
+    background: #2c333f;
+    overflow: hidden;
+    margin-bottom: 12px;
+  }
+  .bar-fill {
+    height: 100%;
+    width: 100%;
+    background: #4caf50;
+    transition: width 0.5s linear, background-color 0.3s;
+  }
+  .bar-fill.warn { background: #ffb74d; }
+  .bar-fill.bad { background: #ef5350; }
+  .outcome { font-size: 1.9rem; font-weight: 800; margin: 6px 0 8px; }
+  @keyframes dot-blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.25; }
+  }
+  @keyframes warn-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(255, 183, 77, 0.35); }
+    50% { box-shadow: 0 0 0 6px rgba(255, 183, 77, 0); }
+  }
   .card {
     background: #1e1e1e;
     border-radius: 8px;
@@ -118,31 +191,33 @@
 <!-- Game screens and caught button (SIG-12) -->
 <section id="game-screen" class="hidden">
   <div id="area-warning" class="card banner-warn hidden">
-    <h2 class="warn">Out of area</h2>
-    <p id="area-warning-text" class="warn"></p>
+    <span class="badge warn"><span class="dot dot-warn"></span>Out of play area</span>
+    <p id="area-warning-text" class="warn" style="margin:0;"></p>
   </div>
 
   <div id="screen-waiting" class="card">
-    <h2>Waiting</h2>
-    <p>Waiting for the round to start...</p>
+    <span class="badge"><span class="dot dot-warn"></span>Lobby</span>
+    <p style="margin:0;">Waiting for the round to start...</p>
   </div>
 
-  <div id="screen-round" class="card hidden">
-    <h2>Round started</h2>
-    <div class="row"><span>Time left</span><span id="round-timer">-</span></div>
-    <p id="round-status"></p>
+  <div id="screen-round" class="card card-live hidden">
+    <span class="badge good"><span class="dot"></span>Round live</span>
+    <div id="round-timer" class="timer-hero">-</div>
+    <div class="bar-track"><div id="round-bar" class="bar-fill"></div></div>
+    <p id="round-status" style="text-align:center; margin:0;"></p>
     <button id="caught-btn" class="btn-danger hidden">I'm caught</button>
   </div>
 
-  <div id="screen-dq" class="card hidden">
-    <h2 class="bad">Disqualified</h2>
-    <p>You stayed outside the play area too long. Wait for the round to end.</p>
+  <div id="screen-dq" class="card card-dq hidden">
+    <span class="badge bad">Disqualified</span>
+    <p class="outcome bad">Out of Bounds</p>
+    <p class="small" style="margin:0;">You stayed outside the play area too long. Wait for the round to end.</p>
   </div>
 
   <div id="screen-round-over" class="card hidden">
-    <h2>Round over</h2>
+    <span class="badge">Round over</span>
     <p id="round-outcome" class="outcome"></p>
-    <p id="round-reason" class="small"></p>
+    <p id="round-reason" class="small" style="margin:0;"></p>
   </div>
 </section>
 

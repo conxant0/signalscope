@@ -23,6 +23,9 @@ const REASON_TEXT = {
 
 let roundTimer = null;
 let roundEndsAt = null;
+let roundTotalSec = null;
+let confirmTimer = null;
+let confirmingCaught = false;
 let isCaught = false;
 let isDisqualified = false;
 
@@ -49,12 +52,31 @@ function stopTimer() {
   clearInterval(roundTimer);
   roundTimer = null;
   roundEndsAt = null;
+  roundTotalSec = null;
+}
+
+function clearCaughtConfirm() {
+  clearTimeout(confirmTimer);
+  confirmTimer = null;
+  confirmingCaught = false;
+  $("caught-btn").classList.remove("confirming");
+  if (!isCaught && !isDisqualified) {
+    $("caught-btn").textContent = "I'm caught";
+  }
 }
 
 function updateTimer() {
   if (roundEndsAt === null) return;
-  const left = (roundEndsAt - Date.now()) / 1000;
-  setText("round-timer", formatTime(left), left <= 30 ? "warn" : "");
+  const left = Math.max(0, (roundEndsAt - Date.now()) / 1000);
+  const cls = left <= 30 ? "timer-hero bad" : left <= 60 ? "timer-hero warn" : "timer-hero";
+  setText("round-timer", formatTime(left), cls);
+
+  const bar = $("round-bar");
+  if (roundTotalSec > 0) {
+    const pct = Math.max(0, Math.min(100, (left / roundTotalSec) * 100));
+    bar.style.width = pct + "%";
+    bar.className = "bar-fill" + (left <= 30 ? " bad" : left <= 60 ? " warn" : "");
+  }
   if (left <= 0) stopTimer();
 }
 
@@ -89,13 +111,17 @@ function onRoundStart(data) {
   setText("round-status", isHider ? "Hide! Don't get caught." : "Hunt! Find the hiders.", "good");
 
   if (data && data.duration !== null) {
+    roundTotalSec = data.duration;
     roundEndsAt = Date.now() + data.duration * 1000;
     updateTimer();
     roundTimer = setInterval(updateTimer, 1000);
   } else {
-    setText("round-timer", "-", "");
+    setText("round-timer", "-", "timer-hero");
+    $("round-bar").style.width = "100%";
+    $("round-bar").className = "bar-fill";
   }
 
+  clearCaughtConfirm();
   showOnly("screen-round");
 }
 
@@ -143,7 +169,10 @@ function onRoundEnd(data) {
     (window.Me.role === "hunter" && winner === "hunter") ||
     (window.Me.role === "hider" && (winner === "hiders" || winner === "hider"));
 
+  const card = $("screen-round-over");
+  card.classList.remove("card-win", "card-lose");
   if (winner) {
+    card.classList.add(won ? "card-win" : "card-lose");
     setText("round-outcome", won ? "You Win!" : "You Lose", won ? "outcome good" : "outcome bad");
   } else {
     setText("round-outcome", "Round Over", "outcome");
@@ -165,6 +194,17 @@ function resetGame() {
 
 function onCaughtClick() {
   if (!Net.isOpen() || window.Me.role !== "hider" || isCaught || isDisqualified) return;
+
+  // Two-tap guard so a running hider doesn't accidentally tag themselves out.
+  if (!confirmingCaught) {
+    confirmingCaught = true;
+    $("caught-btn").classList.add("confirming");
+    $("caught-btn").textContent = "Tap again to confirm caught";
+    confirmTimer = setTimeout(clearCaughtConfirm, 3000);
+    return;
+  }
+
+  clearCaughtConfirm();
   $("caught-btn").disabled = true;
   $("caught-btn").textContent = "Sending...";
   Net.sendCaught();
