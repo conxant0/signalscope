@@ -47,6 +47,9 @@
     color: #fff;
   }
   button:disabled { background: #555; }
+  .btn-danger { background: #c62828; }
+  .banner-warn { border: 1px solid #ffb74d; background: #2b2112; }
+  .outcome { font-size: 1.6rem; font-weight: 700; margin: 4px 0 8px; }
   .card {
     background: #1e1e1e;
     border-radius: 8px;
@@ -112,8 +115,40 @@
   <button id="rejoin" class="hidden">Back to join screen</button>
 </section>
 
+<!-- Game screens and caught button (SIG-12) -->
+<section id="game-screen" class="hidden">
+  <div id="area-warning" class="card banner-warn hidden">
+    <h2 class="warn">Out of area</h2>
+    <p id="area-warning-text" class="warn"></p>
+  </div>
+
+  <div id="screen-waiting" class="card">
+    <h2>Waiting</h2>
+    <p>Waiting for the round to start...</p>
+  </div>
+
+  <div id="screen-round" class="card hidden">
+    <h2>Round started</h2>
+    <div class="row"><span>Time left</span><span id="round-timer">-</span></div>
+    <p id="round-status"></p>
+    <button id="caught-btn" class="btn-danger hidden">I'm caught</button>
+  </div>
+
+  <div id="screen-dq" class="card hidden">
+    <h2 class="bad">Disqualified</h2>
+    <p>You stayed outside the play area too long. Wait for the round to end.</p>
+  </div>
+
+  <div id="screen-round-over" class="card hidden">
+    <h2>Round over</h2>
+    <p id="round-outcome" class="outcome"></p>
+    <p id="round-reason" class="small"></p>
+  </div>
+</section>
+
 <script src="sensors.js"></script>
 <script src="net.js"></script>
 <script src="join.js"></script>
+<script src="game.js"></script>
 </body>
 </html>
