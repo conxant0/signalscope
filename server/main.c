@@ -1,13 +1,14 @@
 // Signalscope server: players join over TCP and everyone gets the player
 // list (SIG-6). Typing "start" here starts a round (SIG-8). Position
-// updates come in over UDP on the same port number (SIG-5), and the
-// hunter asks for sonar over TCP (SIG-7).
+// updates come in over UDP on the same port number (SIG-5), the hunter
+// asks for sonar over TCP (SIG-7), and anyone who stays outside the play
+// area for 10 s is disqualified (SIG-16).
 //
 // No threads. poll() waits on the listening socket, the UDP socket and
 // every client at once, and we handle whichever one has something to
 // read.
 //
-// Run: ./signalscope-server [port] [round_seconds]
+// Run: ./signalscope-server [port] [round_seconds] [play_area_file]
 
 // Linux hides the socket and poll functions under -std=c11 without this.
 #define _POSIX_C_SOURCE 200809L
@@ -23,6 +24,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "area.h"
 #include "geo.h"
 #include "players.h"
 #include "protocol.h"
@@ -33,6 +35,10 @@
 // SIG-7: the hunter "faces" a hider when their heading is this close to
 // the direction of that hider.
 #define FACING_DEGREES 30.0
+
+// SIG-16: seconds outside the play area before a player is disqualified.
+#define OUTSIDE_LIMIT_SEC 10.0
+#define DEFAULT_AREA_FILE "play_area.conf"
 
 // More connections than players, so a 9th person can still connect and
 // be told the game is full.
@@ -57,6 +63,7 @@ static double now_seconds(void)
 }
 
 static int round_seconds = DEFAULT_ROUND_SECONDS;
+static struct play_area area;
 static time_t round_end_time = 0;  // 0 means no round is running
 
 static void send_error(struct client *c, const char *reason)
@@ -73,6 +80,14 @@ static void send_to_all(const char *msg, int len)
     }
 }
 
+static void send_to_player(int id, const char *msg, int len)
+{
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        if (clients[i].fd != -1 && clients[i].player_id == id)
+            send(clients[i].fd, msg, len, 0);
+    }
+}
+
 static void send_players_to_all(void)
 {
     int count;
@@ -83,17 +98,44 @@ static void send_players_to_all(void)
     send_to_all(msg, len);
 }
 
-// Hiders who aren't caught yet.
+// Hiders who aren't caught or disqualified yet.
 static int count_hiders_left(void)
 {
     int count, left = 0;
     const struct player *players = players_get(&count);
 
     for (int i = 0; i < count; i++) {
-        if (players[i].role == HIDER && !players[i].caught)
+        if (players[i].role == HIDER && !players[i].caught &&
+            !players[i].disqualified)
             left++;
     }
     return left;
+}
+
+// 1 if any hider was disqualified this round, 0 if not, so the round's
+// end can say "eliminated" instead of "caught".
+static int any_hider_disqualified(void)
+{
+    int count;
+    const struct player *players = players_get(&count);
+
+    for (int i = 0; i < count; i++) {
+        if (players[i].role == HIDER && players[i].disqualified)
+            return 1;
+    }
+    return 0;
+}
+
+static int hunter_disqualified(void)
+{
+    int count;
+    const struct player *players = players_get(&count);
+
+    for (int i = 0; i < count; i++) {
+        if (players[i].role == HUNTER && players[i].disqualified)
+            return 1;
+    }
+    return 0;
 }
 
 static int has_hunter(void)
@@ -143,7 +185,11 @@ static void check_round_end(void)
     if (round_end_time == 0)
         return;
 
-    if (count_hiders_left() == 0)
+    if (hunter_disqualified())
+        end_round("hiders", "seeker_disqualified");
+    else if (count_hiders_left() == 0 && any_hider_disqualified())
+        end_round("hunter", "all_hiders_eliminated");
+    else if (count_hiders_left() == 0)
         end_round("hunter", "all_hiders_caught");
     else if (time(NULL) >= round_end_time)
         end_round("hiders", "time_up");
@@ -170,6 +216,10 @@ static void handle_caught(struct client *c)
     }
     if (me->caught) {
         send_error(c, "already_caught");
+        return;
+    }
+    if (me->disqualified) {
+        send_error(c, "disqualified");
         return;
     }
 
@@ -201,15 +251,17 @@ static void handle_sonar(struct client *c)
         return;
     }
 
-    // Find the nearest hider we can point at: not caught, still sending
-    // positions, and with at least one position.
+    // Find the nearest hider we can point at: not caught, not
+    // disqualified, still sending positions, and with at least one
+    // position.
     const struct player *nearest = NULL;
     double best = 0;
 
     if (round_end_time != 0 && me->has_position) {
         for (int i = 0; i < count; i++) {
             const struct player *p = &players[i];
-            if (p->role != HIDER || p->caught || p->gone || !p->has_position)
+            if (p->role != HIDER || p->caught || p->disqualified || p->gone ||
+                !p->has_position)
                 continue;
 
             double d = geo_distance_m(me->lat, me->lon, p->lat, p->lon);
@@ -356,6 +408,85 @@ static void accept_client(int listener)
     close(fd);  // every slot is taken
 }
 
+// SIG-16. Players who are still in the round: not caught and not
+// disqualified.
+static int in_play(const struct player *p)
+{
+    return round_end_time != 0 && area.enabled && !p->caught &&
+           !p->disqualified;
+}
+
+// Runs on every new position. Warns a player the moment they're outside,
+// and again with each outside update so their countdown stays right.
+static void check_area_position(int id)
+{
+    struct player *p = players_find(id);
+    if (p == NULL || !in_play(p))
+        return;
+
+    char msg[MSG_LEN];
+    if (area_contains(&area, p->lat, p->lon)) {
+        if (p->outside) {
+            p->outside = 0;
+            p->outside_sec = 0;  // coming back in resets the countdown
+            send_to_player(id, msg, format_area_clear(msg));
+            printf("player %d is back inside the play area\n", id);
+        }
+        return;
+    }
+
+    if (!p->outside) {
+        p->outside = 1;
+        p->outside_sec = 0;
+        printf("player %d left the play area\n", id);
+    }
+
+    // Round up, and never say 0 before they're actually out.
+    int left = (int)(OUTSIDE_LIMIT_SEC - p->outside_sec + 0.999);
+    if (left < 1)
+        left = 1;
+    send_to_player(id, msg, format_area_warn(msg, left));
+}
+
+static void disqualify(struct player *p)
+{
+    p->disqualified = 1;
+    p->outside = 0;
+
+    char msg[MSG_LEN];
+    send_to_all(msg, format_disqualified(msg, p->id));
+    printf("player %d disqualified: %s\n", p->id, p->name);
+
+    check_round_end();
+}
+
+// Runs once a second. Time only counts while the player's position is
+// fresh; a gone phone's countdown is paused until it sends again.
+static void check_area_time(void)
+{
+    static double last = 0;
+    double now = now_seconds();
+    double dt = last == 0 ? 0 : now - last;
+    last = now;
+    if (dt > 2.0)
+        dt = 2.0;  // don't jump ahead if the loop was held up
+
+    int count;
+    const struct player *all = players_get(&count);
+    for (int i = 0; i < count; i++) {
+        struct player *p = players_find(all[i].id);
+        if (!in_play(p) || !p->outside || p->gone)
+            continue;
+
+        p->outside_sec += dt;
+        if (p->outside_sec >= OUTSIDE_LIMIT_SEC) {
+            disqualify(p);
+            if (round_end_time == 0)
+                return;  // that ended the round
+        }
+    }
+}
+
 // One UDP packet is one position update. We never reply over UDP.
 static void read_position(int udp)
 {
@@ -392,6 +523,8 @@ static void read_position(int udp)
                lon, heading);
     else
         printf("player %d #%ld at %.6f, %.6f\n", id, seq, lat, lon);
+
+    check_area_position(id);
 }
 
 static void check_gone(void)
@@ -464,9 +597,18 @@ int main(int argc, char **argv)
     if (argc > 2)
         round_seconds = atoi(argv[2]);
     if (port < 1 || port > 65535 || round_seconds < 1) {
-        fprintf(stderr, "usage: %s [port] [round_seconds]\n", argv[0]);
+        fprintf(stderr, "usage: %s [port] [round_seconds] [play_area_file]\n",
+                argv[0]);
         return 1;
     }
+
+    const char *area_file = argc > 3 ? argv[3] : DEFAULT_AREA_FILE;
+    if (area_load(area_file, &area))
+        printf("play area: %.6f, %.6f, radius %.0f m (from %s)\n", area.lat,
+               area.lon, area.radius_m, area_file);
+    else
+        printf("play area: OFF (no valid %s, see play_area.conf.example)\n",
+               area_file);
 
     // Without this, sending to someone who already closed nc kills the
     // whole server.
@@ -506,6 +648,7 @@ int main(int argc, char **argv)
 
         check_round_end();
         check_gone();
+        check_area_time();
 
         if (fds[0].revents & POLLIN)
             accept_client(listener);

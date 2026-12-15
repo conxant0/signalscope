@@ -23,6 +23,11 @@ struct player {
     int heading;         // 0-359, or -1 if they didn't send one
     double last_update;  // when it arrived, in seconds (see main.c)
     int gone;            // 1 after GONE_AFTER_SEC with no update
+
+    // Play area (SIG-16). Reset at the start of each round.
+    int disqualified;    // 1 once they're out for leaving the area
+    int outside;         // 1 while their latest position is outside
+    double outside_sec;  // seconds counted outside since they left
 };
 
 enum join_result { JOIN_OK, JOIN_FULL, JOIN_HUNTER_TAKEN };
@@ -47,8 +52,12 @@ const struct player *players_get(int *count);
 // Marks one player as caught.
 void players_set_caught(int id);
 
-// Clears everyone's caught flag for a new round.
+// Clears everyone's caught, disqualified and outside state for a new
+// round.
 void players_reset_caught(void);
+
+// The player with this ID, or NULL. The caller may change it.
+struct player *players_find(int id);
 
 // Saves a position update if it's newer than the last one we kept.
 // heading is -1 when the update didn't have one. now is the current

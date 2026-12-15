@@ -89,6 +89,24 @@ SONAR none no
 - `SONAR none no` means there's no hider to point at: no round is running, the hunter has no position yet, or no hider qualifies.
 - A hider who sends `SONAR` gets `ERROR not_authorized`.
 
+#### Play area (SIG-16)
+
+The play area is a circle. Put its center and radius in `server/play_area.conf`:
+
+```
+cp play_area.conf.example play_area.conf   # then edit the numbers
+./signalscope-server 5137 600              # reads play_area.conf
+./signalscope-server 5137 600 other.conf   # or name the file
+```
+
+The server prints the circle when it starts, or `play area: OFF` if there's no valid file. During a round, for players who aren't caught or disqualified:
+
+- On the first position outside, the server sends that player `AREA_WARN <seconds_left>`, and again with each outside update so the countdown stays right.
+- Back inside, they get `AREA_CLEAR` and the countdown resets to 10.
+- The countdown only runs while their position is fresh. If their phone goes quiet (gone), it pauses until the next update.
+- After 10 counted seconds outside, everyone gets `DISQUALIFIED <id>`. A disqualified hider is skipped by sonar and can't send `CAUGHT`.
+- If the hunter is disqualified: `ROUND_END hiders seeker_disqualified`. If the last hider is disqualified: `ROUND_END hunter all_hiders_eliminated`.
+
 ### Relay
 
 Python 3.10+.

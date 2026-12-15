@@ -41,8 +41,12 @@ void players_set_caught(int id)
 
 void players_reset_caught(void)
 {
-    for (int i = 0; i < count; i++)
+    for (int i = 0; i < count; i++) {
         players[i].caught = 0;
+        players[i].disqualified = 0;
+        players[i].outside = 0;
+        players[i].outside_sec = 0;
+    }
 }
 
 void players_remove(int id)
@@ -56,6 +60,15 @@ void players_remove(int id)
             return;
         }
     }
+}
+
+struct player *players_find(int id)
+{
+    for (int i = 0; i < count; i++) {
+        if (players[i].id == id)
+            return &players[i];
+    }
+    return NULL;
 }
 
 enum position_result players_update_position(int id, long seq, double lat,

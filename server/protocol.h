@@ -12,6 +12,9 @@
 //   server -> everyone:  ROUND_END <hunter|hiders> <reason>
 //   hunter -> server:    SONAR
 //   server -> hunter:    SONAR <distance_m|none> <yes|no>
+//   server -> player:    AREA_WARN <seconds_left>
+//   server -> player:    AREA_CLEAR
+//   server -> everyone:  DISQUALIFIED <id>
 //
 // Over UDP, from the relay (SIG-5). The relay adds the player's ID:
 //   relay -> server:     POS <id> <seq> <lat> <lon> [heading]
@@ -49,5 +52,8 @@ int format_round_end(char *out, const char *winner, const char *reason);
 // found is 0 when there's no hider to point at; then it sends
 // "SONAR none no" and ignores distance and facing.
 int format_sonar(char *out, int found, double distance_m, int facing);
+int format_area_warn(char *out, int seconds_left);
+int format_area_clear(char *out);
+int format_disqualified(char *out, int id);
 
 #endif

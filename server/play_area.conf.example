@@ -1,0 +1,10 @@
+# Play area for SIG-16: a circle on the map.
+# Copy this file to play_area.conf (next to signalscope-server) and put in
+# the real center and size before a game:
+#
+#   <center_lat> <center_lon> <radius_m>
+#
+# Tip: stand in the middle of the area, open the sensor test page
+# (SIG-2) and copy the latitude and longitude it shows.
+# The numbers below are only an example. Replace them.
+14.654950 121.064900 150
