@@ -112,8 +112,20 @@
   <button id="rejoin" class="hidden">Back to join screen</button>
 </section>
 
+<!-- Hunter sonar screen (SIG-11) -->
+<section id="sonar-screen" class="hidden">
+  <div class="card">
+    <h2>Sonar</h2>
+    <div class="row"><span>Nearest hider</span><span id="sonar-dist">waiting...</span></div>
+    <div class="row"><span>Facing hider</span><span id="sonar-facing">-</span></div>
+    <div class="row"><span>Beep interval</span><span id="sonar-rate">-</span></div>
+    <button id="sonar-mute">Mute sonar</button>
+  </div>
+</section>
+
 <script src="sensors.js"></script>
 <script src="net.js"></script>
 <script src="join.js"></script>
+<script src="sonar.js"></script>
 </body>
 </html>
