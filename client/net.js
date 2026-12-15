@@ -7,9 +7,16 @@
 //
 //   phone -> server:   JOIN <name> <role>
 //   phone -> server:   POS <seq> <lat> <lon> [heading]   (heading only for the hunter)
-//   phone -> server:   SONAR
+//   phone -> server:   CAUGHT
 //   server -> phone:   JOINED <id>
 //   server -> phone:   PLAYERS <count>, then "<id> <name> <role>" per player
+//   server -> phone:   ROUND_START [duration_sec]
+//   server -> phone:   CAUGHT <player_id>
+//   server -> phone:   AREA_WARN <seconds_left>
+//   server -> phone:   AREA_CLEAR
+//   server -> phone:   DISQUALIFIED <player_id>
+//   server -> phone:   ROUND_END <hunter|hiders> [reason]
+//   phone -> server:   SONAR
 //   server -> phone:   SONAR <distance_m|none> <yes|no>
 //   server -> phone:   ERROR <reason>
 
@@ -80,6 +87,10 @@ Net.sendPosition = function (seq, lat, lon, heading) {
   Net._send(msg);
 };
 
+Net.sendCaught = function () {
+  Net._send("CAUGHT");
+};
+
 Net.sendSonar = function () {
   Net._send("SONAR");
 };
@@ -117,6 +128,20 @@ Net._handleLine = function (line) {
     Net.playersList = [];
     Net.playersLeft = Number(parts[1]);
     if (Net.playersLeft === 0) Net._call("onPlayers", []);
+  } else if (parts[0] === "ROUND_START") {
+    const duration = parts[1] !== undefined ? Number(parts[1]) : null;
+    Net._call("onRoundStart", { duration: Number.isFinite(duration) ? duration : null });
+  } else if (parts[0] === "CAUGHT") {
+    Net._call("onCaught", Number(parts[1]));
+  } else if (parts[0] === "AREA_WARN") {
+    const secs = parts[1] !== undefined ? Number(parts[1]) : null;
+    Net._call("onAreaWarn", Number.isFinite(secs) ? secs : null);
+  } else if (parts[0] === "AREA_CLEAR") {
+    Net._call("onAreaClear");
+  } else if (parts[0] === "DISQUALIFIED") {
+    Net._call("onDisqualified", Number(parts[1]));
+  } else if (parts[0] === "ROUND_END") {
+    Net._call("onRoundEnd", { winner: parts[1] || "", reason: parts[2] || "" });
   } else if (parts[0] === "SONAR") {
     const dist = parts[1] === "none" ? null : Number(parts[1]);
     const facing = parts[2] === "yes";

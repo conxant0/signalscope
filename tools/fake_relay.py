@@ -16,8 +16,17 @@ import websockets
 MAX_PLAYERS = 8
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,16}$")
 
-players = {}  # websocket -> {"id", "name", "role"}
+players = {}  # websocket -> {"id", "name", "role", "caught"}
 next_id = 1
+round_active = False
+
+
+async def broadcast(msg):
+    for ws in list(players):
+        try:
+            await ws.send(msg)
+        except websockets.ConnectionClosed:
+            pass
 sonar_step = 0
 FAKE_SONAR = [
     (80, "no"),
@@ -63,11 +72,20 @@ async def handle_join(ws, parts):
         await ws.send("ERROR hunter_taken\n")
         return
 
-    players[ws] = {"id": next_id, "name": parts[1], "role": parts[2]}
+    players[ws] = {"id": next_id, "name": parts[1], "role": parts[2], "caught": False}
     print(f"player {next_id} joined: {parts[1]} ({parts[2]})")
     await ws.send(f"JOINED {next_id}\n")
     next_id += 1
     await send_players_to_all()
+
+    # Auto-start a fake round once there is a hunter and at least one hider.
+    global round_active
+    has_hunter = any(p["role"] == "hunter" for p in players.values())
+    has_hider = any(p["role"] == "hider" for p in players.values())
+    if not round_active and has_hunter and has_hider:
+        round_active = True
+        print("round started (600 s)")
+        await broadcast("ROUND_START 600\n")
 
 
 async def handler(ws):
@@ -83,6 +101,20 @@ async def handler(ws):
                     p = players.get(ws)
                     who = f"player {p['id']} {p['name']}" if p else "not joined"
                     print(f"{who}: {line}")
+                elif parts[0] == "CAUGHT":
+                    global round_active
+                    p = players.get(ws)
+                    if not p or p["role"] != "hider":
+                        await ws.send("ERROR not_authorized\n")
+                        continue
+                    p["caught"] = True
+                    print(f"player {p['id']} {p['name']} tagged caught")
+                    await broadcast(f"CAUGHT {p['id']}\n")
+                    hiders_left = [x for x in players.values() if x["role"] == "hider" and not x["caught"]]
+                    if round_active and not hiders_left:
+                        round_active = False
+                        print("all hiders caught -> hunter wins")
+                        await broadcast("ROUND_END hunter all_hiders_caught\n")
                 elif parts[0] == "SONAR":
                     global sonar_step
                     p = players.get(ws)
