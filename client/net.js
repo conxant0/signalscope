@@ -16,6 +16,8 @@
 //   server -> phone:   AREA_CLEAR
 //   server -> phone:   DISQUALIFIED <player_id>
 //   server -> phone:   ROUND_END <hunter|hiders> [reason]
+//   phone -> server:   SONAR
+//   server -> phone:   SONAR <distance_m|none> <yes|no>
 //   server -> phone:   ERROR <reason>
 
 const Net = {
@@ -89,6 +91,10 @@ Net.sendCaught = function () {
   Net._send("CAUGHT");
 };
 
+Net.sendSonar = function () {
+  Net._send("SONAR");
+};
+
 // ---------- parsing ----------
 
 Net._receive = function (text) {
@@ -136,6 +142,10 @@ Net._handleLine = function (line) {
     Net._call("onDisqualified", Number(parts[1]));
   } else if (parts[0] === "ROUND_END") {
     Net._call("onRoundEnd", { winner: parts[1] || "", reason: parts[2] || "" });
+  } else if (parts[0] === "SONAR") {
+    const dist = parts[1] === "none" ? null : Number(parts[1]);
+    const facing = parts[2] === "yes";
+    Net._call("onSonar", { distance: Number.isFinite(dist) ? dist : null, facing });
   } else if (parts[0] === "ERROR") {
     Net._call("onError", parts[1]);
   } else {

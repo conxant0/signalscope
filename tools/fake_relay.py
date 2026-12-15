@@ -27,6 +27,17 @@ async def broadcast(msg):
             await ws.send(msg)
         except websockets.ConnectionClosed:
             pass
+sonar_step = 0
+FAKE_SONAR = [
+    (80, "no"),
+    (60, "no"),
+    (40, "yes"),
+    (25, "yes"),
+    (12, "yes"),
+    (5, "yes"),
+    (15, "no"),
+    (35, "no"),
+]
 
 
 def player_list_msg():
@@ -104,6 +115,16 @@ async def handler(ws):
                         round_active = False
                         print("all hiders caught -> hunter wins")
                         await broadcast("ROUND_END hunter all_hiders_caught\n")
+                elif parts[0] == "SONAR":
+                    global sonar_step
+                    p = players.get(ws)
+                    if not p or p["role"] != "hunter":
+                        await ws.send("ERROR not_authorized\n")
+                        continue
+                    dist, facing = FAKE_SONAR[sonar_step % len(FAKE_SONAR)]
+                    sonar_step += 1
+                    print(f"sonar -> {dist} m, facing={facing}")
+                    await ws.send(f"SONAR {dist} {facing}\n")
                 else:
                     await ws.send("ERROR invalid_message\n")
     except websockets.ConnectionClosed:
