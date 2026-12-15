@@ -44,6 +44,19 @@ void players_reset_caught(void)
         players[i].caught = 0;
 }
 
+void players_remove(int id)
+{
+    for (int i = 0; i < count; i++) {
+        if (players[i].id == id) {
+            // Move everyone after them up one spot.
+            for (int j = i; j < count - 1; j++)
+                players[j] = players[j + 1];
+            count--;
+            return;
+        }
+    }
+}
+
 const struct player *players_get(int *n)
 {
     *n = count;

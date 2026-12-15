@@ -20,6 +20,9 @@ enum join_result { JOIN_OK, JOIN_FULL, JOIN_HUNTER_TAKEN };
 // IDs start at 1 and never repeat while the server is running.
 enum join_result players_add(const char *name, enum role role, int *id);
 
+// Takes a player off the table. Everyone else keeps their ID and order.
+void players_remove(int id);
+
 // Gives back the table and how many players are in it.
 const struct player *players_get(int *count);
 
@@ -28,8 +31,5 @@ void players_set_caught(int id);
 
 // Clears everyone's caught flag for a new round.
 void players_reset_caught(void);
-
-// Later:
-//   SIG-18 adds players_remove(id) for disconnects.
 
 #endif
