@@ -71,6 +71,13 @@ function stopBeepLoop() {
   beepTimer = null;
 }
 
+function flashRing(facing) {
+  const ring = $("sonar-ring");
+  ring.classList.remove("facing", "away", "pulse");
+  ring.classList.add(facing ? "facing" : "away", "pulse");
+  setTimeout(() => ring.classList.remove("pulse"), 140);
+}
+
 function scheduleNextBeep() {
   stopBeepLoop();
   if (latest.distance === null || window.Me.role !== "hunter" || window.Me.id === null) {
@@ -78,6 +85,7 @@ function scheduleNextBeep() {
   }
 
   playBeep(latest.facing);
+  flashRing(latest.facing);
   const delay = beepIntervalMs(latest.distance);
   beepTimer = setTimeout(scheduleNextBeep, delay);
 }
@@ -120,9 +128,14 @@ function onSonar(data) {
   }
 
   const interval = beepIntervalMs(data.distance);
-  setText("sonar-dist", Math.round(data.distance) + " m", data.distance <= 15 ? "good" : "");
+  setText("sonar-dist", Math.round(data.distance) + " m", "sonar-dist-hero " + (data.distance <= 15 ? "good" : ""));
   setText("sonar-facing", data.facing ? "yes (within 30°)" : "no", data.facing ? "good" : "warn");
   setText("sonar-rate", (interval / 1000).toFixed(2) + " s", "");
+
+  const pct = Math.round((1 - (Math.max(MIN_DIST_M, Math.min(MAX_DIST_M, data.distance)) - MIN_DIST_M) / (MAX_DIST_M - MIN_DIST_M)) * 100);
+  const bar = $("sonar-bar");
+  bar.style.width = Math.max(8, pct) + "%";
+  bar.className = "bar-fill" + (data.facing ? " facing" : "");
 
   if (beepTimer === null) {
     scheduleNextBeep();

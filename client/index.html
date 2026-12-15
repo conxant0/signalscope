@@ -7,9 +7,10 @@
 <style>
   body {
     font-family: system-ui, sans-serif;
-    margin: 0;
+    margin: 0 auto;
+    max-width: 480px;
     padding: 16px;
-    background: #111;
+    background: #0d1117;
     color: #eee;
   }
   h1 { font-size: 1.4rem; margin: 0 0 16px; }
@@ -47,6 +48,51 @@
     color: #fff;
   }
   button:disabled { background: #555; }
+  .sonar-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 8px 0 4px;
+  }
+  .sonar-ring {
+    width: 112px;
+    height: 112px;
+    border-radius: 50%;
+    border: 3px solid #444;
+    background: #161b22;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    transition: border-color 0.2s, box-shadow 0.2s, transform 0.12s;
+    margin-bottom: 12px;
+  }
+  .sonar-ring.facing { border-color: #81c784; }
+  .sonar-ring.away { border-color: #ffb74d; }
+  .sonar-ring.pulse.facing {
+    transform: scale(1.08);
+    box-shadow: 0 0 24px rgba(129, 199, 132, 0.55);
+  }
+  .sonar-ring.pulse.away {
+    transform: scale(1.06);
+    box-shadow: 0 0 20px rgba(255, 183, 77, 0.45);
+  }
+  .sonar-dist-hero { font-family: monospace; font-size: 1.5rem; font-weight: 700; }
+  .bar-track {
+    width: 100%;
+    height: 8px;
+    border-radius: 999px;
+    background: #2c333f;
+    overflow: hidden;
+    margin: 6px 0 10px;
+  }
+  .bar-fill {
+    height: 100%;
+    width: 0%;
+    background: #ffb74d;
+    transition: width 0.3s ease, background-color 0.2s;
+  }
+  .bar-fill.facing { background: #81c784; }
   .card {
     background: #1e1e1e;
     border-radius: 8px;
@@ -116,7 +162,13 @@
 <section id="sonar-screen" class="hidden">
   <div class="card">
     <h2>Sonar</h2>
-    <div class="row"><span>Nearest hider</span><span id="sonar-dist">waiting...</span></div>
+    <div class="sonar-wrap">
+      <div id="sonar-ring" class="sonar-ring">
+        <span id="sonar-dist" class="sonar-dist-hero">--</span>
+        <span class="small">nearest</span>
+      </div>
+      <div class="bar-track"><div id="sonar-bar" class="bar-fill"></div></div>
+    </div>
     <div class="row"><span>Facing hider</span><span id="sonar-facing">-</span></div>
     <div class="row"><span>Beep interval</span><span id="sonar-rate">-</span></div>
     <button id="sonar-mute">Mute sonar</button>
