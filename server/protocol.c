@@ -43,6 +43,15 @@ int parse_join(const char *line, char *name, enum role *role)
     return 1;
 }
 
+int parse_caught(const char *line)
+{
+    char cmd[LINE_LEN + 1];
+    char extra;
+
+    return sscanf(line, "%s %c", cmd, &extra) == 1 &&
+           strcmp(cmd, "CAUGHT") == 0;
+}
+
 int format_joined(char *out, int id)
 {
     return snprintf(out, MSG_LEN, "JOINED %d\n", id);
@@ -62,4 +71,19 @@ int format_players(char *out, const struct player *players, int count)
                         players[i].role == HUNTER ? "hunter" : "hider");
     }
     return len;
+}
+
+int format_round_start(char *out, int seconds)
+{
+    return snprintf(out, MSG_LEN, "ROUND_START %d\n", seconds);
+}
+
+int format_caught(char *out, int id)
+{
+    return snprintf(out, MSG_LEN, "CAUGHT %d\n", id);
+}
+
+int format_round_end(char *out, const char *winner, const char *reason)
+{
+    return snprintf(out, MSG_LEN, "ROUND_END %s %s\n", winner, reason);
 }

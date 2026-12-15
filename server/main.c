@@ -1,10 +1,10 @@
-// Signalscope server, SIG-6: players join over TCP and everyone gets
-// the player list.
+// Signalscope server: players join over TCP and everyone gets the player
+// list (SIG-6). Typing "start" here starts a round (SIG-8).
 //
 // No threads. poll() waits on the listening socket and every client at
 // once, and we handle whichever one has something to read.
 //
-// Run: ./signalscope-server [port]
+// Run: ./signalscope-server [port] [round_seconds]
 
 // Linux hides the socket and poll functions under -std=c11 without this.
 #define _POSIX_C_SOURCE 200809L
@@ -17,12 +17,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "players.h"
 #include "protocol.h"
 
 #define DEFAULT_PORT 5137
+#define DEFAULT_ROUND_SECONDS 600
 
 // More connections than players, so a 9th person can still connect and
 // be told the game is full.
@@ -37,10 +39,21 @@ struct client {
 
 static struct client clients[MAX_CLIENTS];
 
+static int round_seconds = DEFAULT_ROUND_SECONDS;
+static time_t round_end_time = 0;  // 0 means no round is running
+
 static void send_error(struct client *c, const char *reason)
 {
     char msg[MSG_LEN];
     send(c->fd, msg, format_error(msg, reason), 0);
+}
+
+static void send_to_all(const char *msg, int len)
+{
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        if (clients[i].fd != -1)
+            send(clients[i].fd, msg, len, 0);
+    }
 }
 
 static void send_players_to_all(void)
@@ -50,11 +63,106 @@ static void send_players_to_all(void)
 
     char msg[MSG_LEN];
     int len = format_players(msg, players, count);
+    send_to_all(msg, len);
+}
 
-    for (int i = 0; i < MAX_CLIENTS; i++) {
-        if (clients[i].fd != -1)
-            send(clients[i].fd, msg, len, 0);
+// Hiders who aren't caught yet.
+static int count_hiders_left(void)
+{
+    int count, left = 0;
+    const struct player *players = players_get(&count);
+
+    for (int i = 0; i < count; i++) {
+        if (players[i].role == HIDER && !players[i].caught)
+            left++;
     }
+    return left;
+}
+
+static int has_hunter(void)
+{
+    int count;
+    const struct player *players = players_get(&count);
+
+    for (int i = 0; i < count; i++) {
+        if (players[i].role == HUNTER)
+            return 1;
+    }
+    return 0;
+}
+
+static void start_round(void)
+{
+    if (round_end_time != 0) {
+        printf("a round is already running\n");
+        return;
+    }
+
+    players_reset_caught();
+    if (!has_hunter() || count_hiders_left() == 0) {
+        printf("need a hunter and at least one hider to start\n");
+        return;
+    }
+
+    round_end_time = time(NULL) + round_seconds;
+
+    char msg[MSG_LEN];
+    send_to_all(msg, format_round_start(msg, round_seconds));
+    printf("round started: %d seconds\n", round_seconds);
+}
+
+static void end_round(const char *winner, const char *reason)
+{
+    round_end_time = 0;
+
+    char msg[MSG_LEN];
+    send_to_all(msg, format_round_end(msg, winner, reason));
+    printf("round over: %s win (%s)\n", winner, reason);
+}
+
+// Ends the round if someone has won. Does nothing between rounds.
+static void check_round_end(void)
+{
+    if (round_end_time == 0)
+        return;
+
+    if (count_hiders_left() == 0)
+        end_round("hunter", "all_hiders_caught");
+    else if (time(NULL) >= round_end_time)
+        end_round("hiders", "time_up");
+}
+
+static void handle_caught(struct client *c)
+{
+    int count;
+    const struct player *players = players_get(&count);
+    const struct player *me = NULL;
+
+    for (int i = 0; i < count; i++) {
+        if (players[i].id == c->player_id)
+            me = &players[i];
+    }
+
+    if (me == NULL || me->role != HIDER) {
+        send_error(c, "not_authorized");
+        return;
+    }
+    if (round_end_time == 0) {
+        send_error(c, "round_not_active");
+        return;
+    }
+    if (me->caught) {
+        send_error(c, "already_caught");
+        return;
+    }
+
+    players_set_caught(me->id);
+
+    char msg[MSG_LEN];
+    send_to_all(msg, format_caught(msg, me->id));
+    printf("player %d caught: %s\n", me->id, me->name);
+
+    check_round_end();
 }
 
 static void handle_line(struct client *c)
@@ -63,12 +171,20 @@ static void handle_line(struct client *c)
     enum role role;
     int id;
 
+    if (parse_caught(c->line)) {
+        handle_caught(c);
+        return;
+    }
     if (!parse_join(c->line, name, &role)) {
         send_error(c, "invalid_message");
         return;
     }
     if (c->player_id != 0) {
         send_error(c, "already_joined");
+        return;
+    }
+    if (round_end_time != 0) {
+        send_error(c, "round_in_progress");
         return;
     }
 
@@ -145,6 +261,22 @@ static void accept_client(int listener)
     close(fd);  // every slot is taken
 }
 
+// Reads what the operator typed. Returns 0 once stdin is closed.
+static int read_stdin(void)
+{
+    char buf[64];
+    int n = (int)read(STDIN_FILENO, buf, sizeof(buf) - 1);
+    if (n <= 0)
+        return 0;
+
+    buf[n] = '\0';
+    if (strcmp(buf, "start\n") == 0)
+        start_round();
+    else
+        printf("type \"start\" to start a round\n");
+    return 1;
+}
+
 static int open_listener(int port)
 {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -170,8 +302,10 @@ static int open_listener(int port)
 int main(int argc, char **argv)
 {
     int port = argc > 1 ? atoi(argv[1]) : DEFAULT_PORT;
-    if (port < 1 || port > 65535) {
-        fprintf(stderr, "usage: %s [port]\n", argv[0]);
+    if (argc > 2)
+        round_seconds = atoi(argv[2]);
+    if (port < 1 || port > 65535 || round_seconds < 1) {
+        fprintf(stderr, "usage: %s [port] [round_seconds]\n", argv[0]);
         return 1;
     }
 
@@ -184,10 +318,14 @@ int main(int argc, char **argv)
 
     int listener = open_listener(port);
     printf("listening on TCP port %d\n", port);
+    printf("type \"start\" to start a round\n");
+
+    int stdin_fd = STDIN_FILENO;
 
     for (;;) {
-        // fds[0] is the listener, fds[i + 1] is clients[i].
-        struct pollfd fds[MAX_CLIENTS + 1];
+        // fds[0] is the listener, fds[i + 1] is clients[i], and the last
+        // one is the keyboard.
+        struct pollfd fds[MAX_CLIENTS + 2];
         fds[0].fd = listener;
         fds[0].events = POLLIN;
         for (int i = 0; i < MAX_CLIENTS; i++) {
@@ -195,8 +333,14 @@ int main(int argc, char **argv)
             fds[i + 1].events = POLLIN;
         }
 
-        if (poll(fds, MAX_CLIENTS + 1, -1) < 0)
+        fds[MAX_CLIENTS + 1].fd = stdin_fd;
+        fds[MAX_CLIENTS + 1].events = POLLIN;
+
+        // Wake up every second so we notice when time runs out.
+        if (poll(fds, MAX_CLIENTS + 2, 1000) < 0)
             continue;
+
+        check_round_end();
 
         if (fds[0].revents & POLLIN)
             accept_client(listener);
@@ -205,5 +349,8 @@ int main(int argc, char **argv)
             if (fds[i + 1].revents != 0 && !read_client(&clients[i]))
                 close_client(&clients[i]);
         }
+
+        if (fds[MAX_CLIENTS + 1].revents != 0 && !read_stdin())
+            stdin_fd = -1;  // closed, so stop checking it
     }
 }

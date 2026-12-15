@@ -28,6 +28,7 @@ cd server
 make
 ./signalscope-server        # uses port 5137
 ./signalscope-server 6000   # or give it a port
+./signalscope-server 5137 60   # port and round length in seconds (default 600)
 ```
 
 To try it, open two or three more terminals and connect with `nc`:
@@ -38,6 +39,14 @@ JOIN alice hunter
 ```
 
 You get back `JOINED <id>`. Then every terminal gets the new list: a `PLAYERS <count>` line, then `<id> <name> <role>` for each player.
+
+To start a round, type `start` in the server's own terminal. You need a hunter and at least one hider. Everyone gets `ROUND_START <seconds>`.
+
+- A hider types `CAUGHT` when they're found. Everyone gets `CAUGHT <id>`.
+- The round ends with `ROUND_END hunter all_hiders_caught` or `ROUND_END hiders time_up`. Type `start` again for another round.
+- Joining during a round gets `ERROR round_in_progress`. Wait for it to end.
+
+More about joining:
 
 - The role is `hunter` or `hider`. A name is 1 to 16 letters, digits, `_` or `-`.
 - There can be 8 players and 1 hunter. After that you get `ERROR game_full` or `ERROR hunter_taken`.

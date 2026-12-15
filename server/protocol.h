@@ -6,6 +6,10 @@
 //   server -> joiner:    JOINED <id>
 //   server -> everyone:  PLAYERS <count>, then "<id> <name> <role>" per player
 //   server -> sender:    ERROR <reason>
+//   hider -> server:     CAUGHT
+//   server -> everyone:  ROUND_START <duration_sec>
+//   server -> everyone:  CAUGHT <id>
+//   server -> everyone:  ROUND_END <hunter|hiders> <reason>
 #ifndef PROTOCOL_H
 #define PROTOCOL_H
 
@@ -17,10 +21,16 @@
 // Reads a JOIN line. Returns 1 and fills in name and role if it's valid.
 int parse_join(const char *line, char *name, enum role *role);
 
+// Returns 1 if the line is just CAUGHT.
+int parse_caught(const char *line);
+
 // Each of these writes a message into out (MSG_LEN bytes) and returns
 // its length.
 int format_joined(char *out, int id);
 int format_error(char *out, const char *reason);
 int format_players(char *out, const struct player *players, int count);
+int format_round_start(char *out, int seconds);
+int format_caught(char *out, int id);
+int format_round_end(char *out, const char *winner, const char *reason);
 
 #endif

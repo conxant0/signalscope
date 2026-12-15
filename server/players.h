@@ -11,6 +11,7 @@ struct player {
     int id;
     char name[NAME_LEN + 1];
     enum role role;
+    int caught;  // 1 once they're out for this round
 };
 
 enum join_result { JOIN_OK, JOIN_FULL, JOIN_HUNTER_TAKEN };
@@ -22,8 +23,13 @@ enum join_result players_add(const char *name, enum role role, int *id);
 // Gives back the table and how many players are in it.
 const struct player *players_get(int *count);
 
+// Marks one player as caught.
+void players_set_caught(int id);
+
+// Clears everyone's caught flag for a new round.
+void players_reset_caught(void);
+
 // Later:
 //   SIG-18 adds players_remove(id) for disconnects.
-//   SIG-8 adds caught status and rounds.
 
 #endif
