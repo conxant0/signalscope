@@ -116,15 +116,34 @@ static int read_client(struct client *c)
     return 1;
 }
 
+// Takes a player off the list and tells everyone still connected.
+static void remove_player(int id)
+{
+    int count;
+    const struct player *players = players_get(&count);
+
+    for (int i = 0; i < count; i++) {
+        if (players[i].id == id)
+            printf("player %d (%s) left\n", id, players[i].name);
+    }
+
+    players_remove(id);
+    send_players_to_all();
+}
+
 static void close_client(struct client *c)
 {
+    int id = c->player_id;
+
     printf("connection %d closed\n", c->fd);
     close(c->fd);
     c->fd = -1;
     c->player_id = 0;
     c->len = 0;
-    // SIG-18: take them off the player list here and send the new list.
-    // Until then they stay listed.
+
+    // 0 means they never joined, so the list didn't change.
+    if (id != 0)
+        remove_player(id);
 }
 
 static void accept_client(int listener)
