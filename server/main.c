@@ -1,8 +1,10 @@
 // Signalscope server: players join over TCP and everyone gets the player
-// list (SIG-6). Typing "start" here starts a round (SIG-8).
+// list (SIG-6). Typing "start" here starts a round (SIG-8). Position
+// updates come in over UDP on the same port number (SIG-5).
 //
-// No threads. poll() waits on the listening socket and every client at
-// once, and we handle whichever one has something to read.
+// No threads. poll() waits on the listening socket, the UDP socket and
+// every client at once, and we handle whichever one has something to
+// read.
 //
 // Run: ./signalscope-server [port] [round_seconds]
 
@@ -38,6 +40,15 @@ struct client {
 };
 
 static struct client clients[MAX_CLIENTS];
+
+// Seconds on a clock that only goes forward, even if the laptop's time
+// changes. Only differences between two readings mean anything.
+static double now_seconds(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec + ts.tv_nsec / 1e9;
+}
 
 static int round_seconds = DEFAULT_ROUND_SECONDS;
 static time_t round_end_time = 0;  // 0 means no round is running
@@ -280,6 +291,53 @@ static void accept_client(int listener)
     close(fd);  // every slot is taken
 }
 
+// One UDP packet is one position update. We never reply over UDP.
+static void read_position(int udp)
+{
+    char buf[LINE_LEN + 2];
+    int n = (int)recv(udp, buf, sizeof(buf) - 1, 0);
+    if (n <= 0 || n > LINE_LEN)
+        return;  // empty or too long, ignore it
+    buf[n] = '\0';
+
+    int id, heading;
+    long seq;
+    double lat, lon;
+    if (!parse_position(buf, &id, &seq, &lat, &lon, &heading)) {
+        printf("bad position packet ignored\n");
+        return;
+    }
+
+    switch (players_update_position(id, seq, lat, lon, heading,
+                                    now_seconds())) {
+    case POSITION_UNKNOWN_PLAYER:
+        printf("position for unknown player %d ignored\n", id);
+        return;
+    case POSITION_OLD:
+        return;  // late or repeated packet, nothing to do
+    case POSITION_BACK:
+        printf("player %d is back\n", id);
+        break;
+    case POSITION_OK:
+        break;
+    }
+
+    if (heading >= 0)
+        printf("player %d #%ld at %.6f, %.6f facing %d\n", id, seq, lat,
+               lon, heading);
+    else
+        printf("player %d #%ld at %.6f, %.6f\n", id, seq, lat, lon);
+}
+
+static void check_gone(void)
+{
+    int ids[MAX_PLAYERS];
+    int n = players_check_gone(now_seconds(), ids);
+    for (int i = 0; i < n; i++)
+        printf("player %d is gone (no position for %.0f s)\n", ids[i],
+               GONE_AFTER_SEC);
+}
+
 // Reads what the operator typed. Returns 0 once stdin is closed.
 static int read_stdin(void)
 {
@@ -318,6 +376,23 @@ static int open_listener(int port)
     return fd;
 }
 
+static int open_udp(int port)
+{
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    addr.sin_port = htons(port);
+
+    if (fd < 0 || bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+        perror("can't open UDP port");
+        exit(1);
+    }
+    return fd;
+}
+
 int main(int argc, char **argv)
 {
     int port = argc > 1 ? atoi(argv[1]) : DEFAULT_PORT;
@@ -336,15 +411,16 @@ int main(int argc, char **argv)
         clients[i].fd = -1;
 
     int listener = open_listener(port);
-    printf("listening on TCP port %d\n", port);
+    int udp = open_udp(port);
+    printf("listening on TCP and UDP port %d\n", port);
     printf("type \"start\" to start a round\n");
 
     int stdin_fd = STDIN_FILENO;
 
     for (;;) {
-        // fds[0] is the listener, fds[i + 1] is clients[i], and the last
-        // one is the keyboard.
-        struct pollfd fds[MAX_CLIENTS + 2];
+        // fds[0] is the listener, fds[i + 1] is clients[i], then the
+        // keyboard, then the UDP socket.
+        struct pollfd fds[MAX_CLIENTS + 3];
         fds[0].fd = listener;
         fds[0].events = POLLIN;
         for (int i = 0; i < MAX_CLIENTS; i++) {
@@ -355,11 +431,16 @@ int main(int argc, char **argv)
         fds[MAX_CLIENTS + 1].fd = stdin_fd;
         fds[MAX_CLIENTS + 1].events = POLLIN;
 
-        // Wake up every second so we notice when time runs out.
-        if (poll(fds, MAX_CLIENTS + 2, 1000) < 0)
+        fds[MAX_CLIENTS + 2].fd = udp;
+        fds[MAX_CLIENTS + 2].events = POLLIN;
+
+        // Wake up every second so we notice when time runs out and when
+        // a phone stops sending positions.
+        if (poll(fds, MAX_CLIENTS + 3, 1000) < 0)
             continue;
 
         check_round_end();
+        check_gone();
 
         if (fds[0].revents & POLLIN)
             accept_client(listener);
@@ -371,5 +452,8 @@ int main(int argc, char **argv)
 
         if (fds[MAX_CLIENTS + 1].revents != 0 && !read_stdin())
             stdin_fd = -1;  // closed, so stop checking it
+
+        if (fds[MAX_CLIENTS + 2].revents & POLLIN)
+            read_position(udp);
     }
 }

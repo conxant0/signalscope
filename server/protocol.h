@@ -10,6 +10,9 @@
 //   server -> everyone:  ROUND_START <duration_sec>
 //   server -> everyone:  CAUGHT <id>
 //   server -> everyone:  ROUND_END <hunter|hiders> <reason>
+//
+// Over UDP, from the relay (SIG-5). The relay adds the player's ID:
+//   relay -> server:     POS <id> <seq> <lat> <lon> [heading]
 #ifndef PROTOCOL_H
 #define PROTOCOL_H
 
@@ -23,6 +26,11 @@ int parse_join(const char *line, char *name, enum role *role);
 
 // Returns 1 if the line is just CAUGHT.
 int parse_caught(const char *line);
+
+// Reads a POS packet. Returns 1 and fills in the fields if it's valid.
+// heading is only sent by the hunter; it's set to -1 when missing.
+int parse_position(const char *line, int *id, long *seq, double *lat,
+                   double *lon, int *heading);
 
 // Each of these writes a message into out (MSG_LEN bytes) and returns
 // its length.
