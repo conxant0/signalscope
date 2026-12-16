@@ -54,6 +54,27 @@ More about joining:
 - This text format is only for now, until SIG-4 is done. It all lives in `server/protocol.c`.
 - If you close `nc`, you come off the list and everyone still connected gets the new one. If you were the hunter, someone else can join as hunter.
 
+#### Sending positions (SIG-5)
+
+The server also listens for UDP on the same port. Each packet is one position update. The relay adds the player's ID, which the phone doesn't send:
+
+```
+POS <id> <seq> <lat> <lon> [heading]
+```
+
+- `seq` goes up by 1 with each update from that phone. The server keeps only the newest one and ignores late or repeated packets.
+- `lat` and `lon` are decimal degrees. Only the hunter sends `heading`, a whole number from 0 to 359.
+- The server never answers over UDP. A bad packet, or one for an ID that hasn't joined, is ignored and the server prints a line about it.
+- A player who sent a position and then goes 5 seconds without one is marked gone. Their next update brings them back.
+
+To try it, join a player with `nc` as above (say they got ID 1), then in another terminal:
+
+```
+echo "POS 1 1 14.599500 120.984200 90" | nc -u -w1 localhost 5137
+```
+
+The server prints `player 1 #1 at 14.599500, 120.984200 facing 90`. Stop sending, and after 5 seconds it prints `player 1 is gone`.
+
 ### Relay
 
 Python 3.10+.

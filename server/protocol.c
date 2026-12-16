@@ -52,6 +52,38 @@ int parse_caught(const char *line)
            strcmp(cmd, "CAUGHT") == 0;
 }
 
+int parse_position(const char *line, int *id, long *seq, double *lat,
+                   double *lon, int *heading)
+{
+    char cmd[LINE_LEN + 1];
+    int used = 0;
+
+    // The five words every update has. %n tells us where they ended.
+    if (sscanf(line, "%s %d %ld %lf %lf%n", cmd, id, seq, lat, lon,
+               &used) != 5)
+        return 0;
+    if (strcmp(cmd, "POS") != 0 || *id < 1 || *seq < 1)
+        return 0;
+
+    // Written as "not inside" so NaN (which sscanf accepts) fails too.
+    if (!(*lat >= -90.0 && *lat <= 90.0) ||
+        !(*lon >= -180.0 && *lon <= 180.0))
+        return 0;
+
+    // After that: nothing (a hider), or one heading (the hunter).
+    int h;
+    char extra;
+    int got = sscanf(line + used, "%d %c", &h, &extra);
+    if (got == EOF) {
+        *heading = -1;
+        return 1;
+    }
+    if (got != 1 || h < 0 || h > 360)
+        return 0;
+    *heading = h % 360;  // the phone rounds, so 359.6 can arrive as 360
+    return 1;
+}
+
 int format_joined(char *out, int id)
 {
     return snprintf(out, MSG_LEN, "JOINED %d\n", id);
