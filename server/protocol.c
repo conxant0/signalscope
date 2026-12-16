@@ -52,6 +52,15 @@ int parse_caught(const char *line)
            strcmp(cmd, "CAUGHT") == 0;
 }
 
+int parse_sonar(const char *line)
+{
+    char cmd[LINE_LEN + 1];
+    char extra;
+
+    return sscanf(line, "%s %c", cmd, &extra) == 1 &&
+           strcmp(cmd, "SONAR") == 0;
+}
+
 int parse_position(const char *line, int *id, long *seq, double *lat,
                    double *lon, int *heading)
 {
@@ -118,4 +127,12 @@ int format_caught(char *out, int id)
 int format_round_end(char *out, const char *winner, const char *reason)
 {
     return snprintf(out, MSG_LEN, "ROUND_END %s %s\n", winner, reason);
+}
+
+int format_sonar(char *out, int found, double distance_m, int facing)
+{
+    if (!found)
+        return snprintf(out, MSG_LEN, "SONAR none no\n");
+    return snprintf(out, MSG_LEN, "SONAR %.1f %s\n", distance_m,
+                    facing ? "yes" : "no");
 }

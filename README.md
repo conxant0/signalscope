@@ -75,6 +75,20 @@ echo "POS 1 1 14.599500 120.984200 90" | nc -u -w1 localhost 5137
 
 The server prints `player 1 #1 at 14.599500, 120.984200 facing 90`. Stop sending, and after 5 seconds it prints `player 1 is gone`.
 
+#### Sonar (SIG-7)
+
+The hunter sends `SONAR` over TCP. The server answers only the hunter:
+
+```
+SONAR <distance_m> <yes|no>
+SONAR none no
+```
+
+- The distance is in meters to the nearest hider who isn't caught, isn't gone, and has sent a position.
+- `yes` means the hunter's heading is within 30° of the direction to that hider. A hunter with no heading always gets `no`.
+- `SONAR none no` means there's no hider to point at: no round is running, the hunter has no position yet, or no hider qualifies.
+- A hider who sends `SONAR` gets `ERROR not_authorized`.
+
 ### Relay
 
 Python 3.10+.

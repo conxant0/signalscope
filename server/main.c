@@ -1,6 +1,7 @@
 // Signalscope server: players join over TCP and everyone gets the player
 // list (SIG-6). Typing "start" here starts a round (SIG-8). Position
-// updates come in over UDP on the same port number (SIG-5).
+// updates come in over UDP on the same port number (SIG-5), and the
+// hunter asks for sonar over TCP (SIG-7).
 //
 // No threads. poll() waits on the listening socket, the UDP socket and
 // every client at once, and we handle whichever one has something to
@@ -22,11 +23,16 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "geo.h"
 #include "players.h"
 #include "protocol.h"
 
 #define DEFAULT_PORT 5137
 #define DEFAULT_ROUND_SECONDS 600
+
+// SIG-7: the hunter "faces" a hider when their heading is this close to
+// the direction of that hider.
+#define FACING_DEGREES 30.0
 
 // More connections than players, so a 9th person can still connect and
 // be told the game is full.
@@ -176,6 +182,61 @@ static void handle_caught(struct client *c)
     check_round_end();
 }
 
+// SIG-7. The hunter's phone asks every 2 s, even before a round starts,
+// so anything that isn't an error gets a SONAR reply, "none" if there's
+// no hider to point at.
+static void handle_sonar(struct client *c)
+{
+    int count;
+    const struct player *players = players_get(&count);
+    const struct player *me = NULL;
+
+    for (int i = 0; i < count; i++) {
+        if (players[i].id == c->player_id)
+            me = &players[i];
+    }
+
+    if (me == NULL || me->role != HUNTER) {
+        send_error(c, "not_authorized");
+        return;
+    }
+
+    // Find the nearest hider we can point at: not caught, still sending
+    // positions, and with at least one position.
+    const struct player *nearest = NULL;
+    double best = 0;
+
+    if (round_end_time != 0 && me->has_position) {
+        for (int i = 0; i < count; i++) {
+            const struct player *p = &players[i];
+            if (p->role != HIDER || p->caught || p->gone || !p->has_position)
+                continue;
+
+            double d = geo_distance_m(me->lat, me->lon, p->lat, p->lon);
+            if (nearest == NULL || d < best) {
+                nearest = p;
+                best = d;
+            }
+        }
+    }
+
+    char msg[MSG_LEN];
+    if (nearest == NULL) {
+        send(c->fd, msg, format_sonar(msg, 0, 0, 0), 0);
+        return;
+    }
+
+    // Without a compass heading we can't say they're facing anyone.
+    int facing = 0;
+    if (me->heading >= 0) {
+        double toward = geo_bearing_deg(me->lat, me->lon, nearest->lat,
+                                        nearest->lon);
+        facing = geo_angle_diff(me->heading, toward) <= FACING_DEGREES;
+    }
+
+    send(c->fd, msg, format_sonar(msg, 1, best, facing), 0);
+}
+
 static void handle_line(struct client *c)
 {
     char name[NAME_LEN + 1];
@@ -184,6 +245,10 @@ static void handle_line(struct client *c)
 
     if (parse_caught(c->line)) {
         handle_caught(c);
+        return;
+    }
+    if (parse_sonar(c->line)) {
+        handle_sonar(c);
         return;
     }
     if (!parse_join(c->line, name, &role)) {
