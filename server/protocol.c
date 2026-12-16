@@ -136,3 +136,18 @@ int format_sonar(char *out, int found, double distance_m, int facing)
     return snprintf(out, MSG_LEN, "SONAR %.1f %s\n", distance_m,
                     facing ? "yes" : "no");
 }
+
+int format_area_warn(char *out, int seconds_left)
+{
+    return snprintf(out, MSG_LEN, "AREA_WARN %d\n", seconds_left);
+}
+
+int format_area_clear(char *out)
+{
+    return snprintf(out, MSG_LEN, "AREA_CLEAR\n");
+}
+
+int format_disqualified(char *out, int id)
+{
+    return snprintf(out, MSG_LEN, "DISQUALIFIED %d\n", id);
+}
