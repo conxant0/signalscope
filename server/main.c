@@ -127,6 +127,19 @@ static int any_hider_disqualified(void)
     return 0;
 }
 
+// 1 if any hider was caught this round.
+static int any_hider_caught(void)
+{
+    int count;
+    const struct player *players = players_get(&count);
+
+    for (int i = 0; i < count; i++) {
+        if (players[i].role == HIDER && players[i].caught)
+            return 1;
+    }
+    return 0;
+}
+
 static int hunter_disqualified(void)
 {
     int count;
@@ -188,10 +201,14 @@ static void check_round_end(void)
 
     if (hunter_disqualified())
         end_round("hiders", "seeker_disqualified");
+    else if (!has_hunter())
+        end_round("hiders", "seeker_disconnected");  // hunter's phone left, nobody can hunt
     else if (count_hiders_left() == 0 && any_hider_disqualified())
         end_round("hunter", "all_hiders_eliminated");
-    else if (count_hiders_left() == 0)
+    else if (count_hiders_left() == 0 && any_hider_caught())
         end_round("hunter", "all_hiders_caught");
+    else if (count_hiders_left() == 0)
+        end_round("hunter", "no_active_hiders");  // every hider left the game
     else if (time(NULL) >= round_end_time)
         end_round("hiders", "time_up");
 }
