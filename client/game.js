@@ -16,7 +16,7 @@ const REASON_TEXT = {
   all_hiders_caught: "All hiders were caught.",
   all_hiders_eliminated: "No active hiders remain.",
   no_active_hiders: "No active hiders remain.",
-  timeout: "Time ran out.",
+  time_up: "Time ran out.",
   seeker_disqualified: "The hunter was disqualified.",
   seeker_disconnected: "The hunter disconnected."
 };

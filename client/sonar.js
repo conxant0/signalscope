@@ -15,6 +15,9 @@ const MAX_BEEP_MS = 1500;
 const FACING_HZ = 880;     // higher pitch when facing the hider
 const AWAY_HZ = 440;       // lower pitch when facing away
 const BEEP_SEC = 0.08;
+// GPS is off by a few meters, so up close the direction to the hider is
+// basically random. Under this we just say "very close" and use the high tone.
+const VERY_CLOSE_M = 10;
 
 const $ = (id) => document.getElementById(id);
 
@@ -117,6 +120,8 @@ function onJoined() {
 function onSonar(data) {
   if (window.Me.role !== "hunter" || window.Me.id === null) return;
 
+  const veryClose = data.distance !== null && data.distance < VERY_CLOSE_M;
+  if (veryClose) data = { distance: data.distance, facing: true };
   latest = data;
 
   if (data.distance === null) {
@@ -129,7 +134,8 @@ function onSonar(data) {
 
   const interval = beepIntervalMs(data.distance);
   setText("sonar-dist", Math.round(data.distance) + " m", "sonar-dist-hero " + (data.distance <= 15 ? "good" : ""));
-  setText("sonar-facing", data.facing ? "yes (within 30°)" : "no", data.facing ? "good" : "warn");
+  if (veryClose) setText("sonar-facing", "very close!", "good");
+  else setText("sonar-facing", data.facing ? "yes (within 30°)" : "no", data.facing ? "good" : "warn");
   setText("sonar-rate", (interval / 1000).toFixed(2) + " s", "");
 
   const pct = Math.round((1 - (Math.max(MIN_DIST_M, Math.min(MAX_DIST_M, data.distance)) - MIN_DIST_M) / (MAX_DIST_M - MIN_DIST_M)) * 100);
