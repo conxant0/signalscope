@@ -3,272 +3,254 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f1217">
 <title>Signalscope</title>
-<style>
-  body {
-    font-family: system-ui, sans-serif;
-    margin: 0 auto;
-    max-width: 480px;
-    padding: 16px;
-    background: #0d1117;
-    color: #eee;
-  }
-  h1 { font-size: 1.4rem; margin: 0 0 16px; }
-  label { display: block; margin: 12px 0 4px; color: #aaa; }
-  input[type=text] {
-    width: 100%;
-    box-sizing: border-box;
-    padding: 12px;
-    font-size: 1rem;
-    border: 1px solid #444;
-    border-radius: 8px;
-    background: #1e1e1e;
-    color: #eee;
-  }
-  .roles { display: flex; gap: 8px; }
-  .roles label {
-    flex: 1;
-    margin: 0;
-    padding: 12px;
-    text-align: center;
-    border: 1px solid #444;
-    border-radius: 8px;
-    color: #eee;
-  }
-  .roles input { display: none; }
-  .roles label:has(input:checked) { background: #2e7d32; border-color: #2e7d32; }
-  button {
-    width: 100%;
-    margin-top: 16px;
-    padding: 14px;
-    font-size: 1.1rem;
-    border: none;
-    border-radius: 8px;
-    background: #2e7d32;
-    color: #fff;
-  }
-  button:disabled { background: #555; }
-  .sonar-wrap {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: 8px 0 4px;
-  }
-  .sonar-ring {
-    width: 112px;
-    height: 112px;
-    border-radius: 50%;
-    border: 3px solid #444;
-    background: #161b22;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    transition: border-color 0.2s, box-shadow 0.2s, transform 0.12s;
-    margin-bottom: 12px;
-  }
-  .sonar-ring.facing { border-color: #81c784; }
-  .sonar-ring.away { border-color: #ffb74d; }
-  .sonar-ring.pulse.facing {
-    transform: scale(1.08);
-    box-shadow: 0 0 24px rgba(129, 199, 132, 0.55);
-  }
-  .sonar-ring.pulse.away {
-    transform: scale(1.06);
-    box-shadow: 0 0 20px rgba(255, 183, 77, 0.45);
-  }
-  .sonar-dist-hero { font-family: monospace; font-size: 1.5rem; font-weight: 700; }
-  .btn-danger {
-    background: linear-gradient(135deg, #d32f2f, #b71c1c);
-    font-weight: 600;
-    cursor: pointer;
-    transition: transform 0.1s, box-shadow 0.2s;
-    box-shadow: 0 4px 14px rgba(211, 47, 47, 0.35);
-  }
-  .btn-danger:active:not(:disabled) { transform: scale(0.98); }
-  .btn-danger.confirming {
-    background: linear-gradient(135deg, #f57c00, #e65100);
-    box-shadow: 0 4px 16px rgba(245, 124, 0, 0.45);
-  }
-  .banner-warn {
-    border: 1px solid #ffb74d;
-    background: #2b2112;
-    animation: warn-pulse 1.2s ease-in-out infinite;
-  }
-  .card-live { border: 1px solid #2e7d32; }
-  .card-win { border: 1px solid #81c784; background: #132617; text-align: center; }
-  .card-lose { border: 1px solid #ef5350; background: #2a1414; text-align: center; }
-  .card-dq { border: 1px solid #ef5350; background: #2a1414; text-align: center; }
-  .badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 0.75rem;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    padding: 4px 10px;
-    border-radius: 999px;
-    background: #262c36;
-    color: #ccc;
-    margin-bottom: 10px;
-  }
-  .dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: #81c784;
-    animation: dot-blink 1.4s infinite;
-  }
-  .dot-warn { background: #ffb74d; }
-  .timer-hero {
-    font-family: monospace;
-    font-size: 2.6rem;
-    font-weight: 700;
-    text-align: center;
-    letter-spacing: 0.04em;
-    margin: 6px 0 10px;
-  }
-  .bar-track {
-    height: 8px;
-    border-radius: 999px;
-    background: #2c333f;
-    overflow: hidden;
-    margin-bottom: 12px;
-  }
-  .bar-fill {
-    height: 100%;
-    width: 100%;
-    background: #4caf50;
-    transition: width 0.5s linear, background-color 0.3s;
-  }
-  .bar-fill.warn { background: #ffb74d; }
-  .bar-fill.bad { background: #ef5350; }
-  .outcome { font-size: 1.9rem; font-weight: 800; margin: 6px 0 8px; }
-  @keyframes dot-blink {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.25; }
-  }
-  @keyframes warn-pulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(255, 183, 77, 0.35); }
-    50% { box-shadow: 0 0 0 6px rgba(255, 183, 77, 0); }
-  }
-  #sonar-bar { width: 0%; background: #ffb74d; transition: width 0.3s ease, background-color 0.2s; }
-  #sonar-bar.facing { background: #81c784; }
-  .card {
-    background: #1e1e1e;
-    border-radius: 8px;
-    padding: 12px;
-    margin-top: 12px;
-  }
-  .card h2 { font-size: 1rem; margin: 0 0 8px; color: #aaa; }
-  .row { display: flex; justify-content: space-between; padding: 3px 0; }
-  .row span:last-child { font-family: monospace; }
-  .small { font-size: 0.8rem; color: #888; }
-  .warn { color: #ffb74d; }
-  .bad { color: #ef5350; }
-  .good { color: #81c784; }
-  .hidden { display: none; }
-  #players { margin: 0; padding-left: 20px; }
-</style>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-<h1>Signalscope</h1>
-
-<!-- Join screen (SIG-10) -->
-<section id="join-screen">
-  <label for="name">Name</label>
-  <input type="text" id="name" maxlength="16" autocomplete="off" placeholder="letters, numbers, _ or -">
-
-  <label>Role</label>
-  <div class="roles">
-    <label><input type="radio" name="role" value="hunter"> Hunter</label>
-    <label><input type="radio" name="role" value="hider" checked> Hider</label>
-  </div>
-
-  <label for="relay">Relay URL</label>
-  <input type="text" id="relay" autocomplete="off" placeholder="wss://….trycloudflare.com">
-  <p class="small">The relay's tunnel link, with wss:// instead of https://. It changes every time the tunnel restarts.</p>
-
-  <button id="join">Join</button>
-  <p id="join-msg"></p>
-</section>
-
-<!-- Game screens and caught button (SIG-12) -->
-<section id="game-screen" class="hidden">
-  <div id="area-warning" class="card banner-warn hidden">
-    <span class="badge warn"><span class="dot dot-warn"></span>Out of play area</span>
-    <p id="area-warning-text" class="warn" style="margin:0;"></p>
-  </div>
-
-  <div id="screen-waiting" class="card">
-    <span class="badge"><span class="dot dot-warn"></span>Lobby</span>
-    <p style="margin:0;">Waiting for the round to start...</p>
-  </div>
-
-  <div id="screen-round" class="card card-live hidden">
-    <span class="badge good"><span class="dot"></span>Round live</span>
-    <div id="round-timer" class="timer-hero">-</div>
-    <div class="bar-track"><div id="round-bar" class="bar-fill"></div></div>
-    <p id="round-status" style="text-align:center; margin:0;"></p>
-    <button id="caught-btn" class="btn-danger hidden">I'm caught</button>
-  </div>
-
-  <div id="screen-dq" class="card card-dq hidden">
-    <span class="badge bad">Disqualified</span>
-    <p class="outcome bad">Out of Bounds</p>
-    <p class="small" style="margin:0;">You stayed outside the play area too long. Wait for the round to end.</p>
-  </div>
-
-  <div id="screen-round-over" class="card hidden">
-    <span class="badge">Round over</span>
-    <p id="round-outcome" class="outcome"></p>
-    <p id="round-reason" class="small" style="margin:0;"></p>
+<header class="topbar">
+  <div class="topbar-inner">
+    <h1 class="brand">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <span>Signalscope</span>
+    </h1>
+    <div class="topbar-right">
+      <span id="header-role" class="role-chip hidden">-</span>
+      <a id="sensors-link" class="nav-link" href="sensors.html">Sensors</a>
     </div>
-</section>
+  </div>
 
-<!-- Hunter sonar screen (SIG-11) -->
-<section id="sonar-screen" class="hidden">
-  <div class="card">
-    <h2>Sonar</h2>
-    <div class="sonar-wrap">
-      <div id="sonar-ring" class="sonar-ring">
-        <span id="sonar-dist" class="sonar-dist-hero">--</span>
-        <span class="small">nearest</span>
+  <!-- Shown once joined so connection status and player ID stay visible -->
+  <div id="session-bar" class="session-bar hidden">
+    <div class="session-bar-inner">
+      <div class="status-left">
+        <span id="conn-dot" class="conn-dot good" aria-hidden="true"></span>
+        <span id="conn" class="status-conn good">Connected</span>
       </div>
-      <div class="bar-track"><div id="sonar-bar" class="bar-fill"></div></div>
+      <div class="status-meta">
+        <span id="me-name">-</span>
+        <span class="status-sep" aria-hidden="true">|</span>
+        <span class="mono">ID #<span id="me-id">-</span></span>
+      </div>
     </div>
-    <div class="row"><span>Facing hider</span><span id="sonar-facing">-</span></div>
-    <div class="row"><span>Beep interval</span><span id="sonar-rate">-</span></div>
-    <button id="sonar-mute">Mute sonar</button>
   </div>
-</section>
+</header>
 
-<!-- Shown after joining (SIG-10). Below the game screens so the sonar and caught button are seen first on a phone. -->
-<section id="joined-screen" class="hidden">
-  <div class="card">
-    <h2>You</h2>
-    <div class="row"><span>Name</span><span id="me-name">-</span></div>
-    <div class="row"><span>Role</span><span id="me-role">-</span></div>
-    <div class="row"><span>Player ID</span><span id="me-id">-</span></div>
-    <div class="row"><span>Connection</span><span id="conn">-</span></div>
-  </div>
+<main class="app-main">
 
-  <div class="card">
-    <h2>Sending position</h2>
-    <div class="row"><span>GPS</span><span id="gps">waiting...</span></div>
-    <div class="row" id="heading-row"><span>Heading</span><span id="heading">-</span></div>
-    <div class="row"><span>Last sent</span><span id="last-sent">-</span></div>
-  </div>
+  <!-- Join screen (SIG-10) -->
+  <section id="join-screen" class="join-layout" aria-label="Join game">
+    <form id="join-form" class="panel" novalidate>
+      <div class="panel-body">
+        <h2 class="page-heading">Join Game</h2>
+        <p class="page-sub">Pick a role and tap Join. GPS and compass activate on tap.</p>
 
-  <div class="card">
-    <h2>Players</h2>
-    <ul id="players"></ul>
-  </div>
+        <div class="field">
+          <label class="field-label" for="name">
+            <span>Name</span>
+            <span class="small">1–16 chars</span>
+          </label>
+          <input type="text" id="name" maxlength="16" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="alice_01">
+          <p class="field-hint">Letters, numbers, _ or - (no spaces).</p>
+        </div>
 
-  <button id="rejoin" class="hidden">Back to join screen</button>
-</section>
+        <div class="field">
+          <span class="field-label">Role</span>
+          <div class="roles" role="radiogroup" aria-label="Player role">
+            <label class="role-opt" data-role="hunter">
+              <input type="radio" name="role" value="hunter">
+              <span class="role-opt-head">Hunter</span>
+              <span class="role-opt-desc">Uses sonar &amp; compass</span>
+            </label>
+            <label class="role-opt" data-role="hider">
+              <input type="radio" name="role" value="hider" checked>
+              <span class="role-opt-head">Hider</span>
+              <span class="role-opt-desc">Stay hidden inside bounds</span>
+            </label>
+          </div>
+        </div>
+
+        <button id="join" class="btn btn-primary" type="submit">Join Game</button>
+        <p id="join-msg" class="msg-line" role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="relay-strip">
+        <div class="field">
+          <label class="field-label" for="relay">
+            <span>Relay URL</span>
+            <span class="small mono">wss://</span>
+          </label>
+          <input type="text" id="relay" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="wss://….trycloudflare.com">
+          <p class="field-hint">Prefilled from link or last session (https:// converts to wss:// automatically).</p>
+        </div>
+      </div>
+    </form>
+
+    <aside class="panel brief-panel" aria-label="Match info">
+      <div class="panel-head">
+        <h2 class="panel-title">Game Info</h2>
+        <span class="tag">CMSC 137</span>
+      </div>
+      <div>
+        <div class="kv-row"><span>Max players</span><span>8 (1 Hunter)</span></div>
+        <div class="kv-row"><span>Position updates</span><span>UDP every 2 s</span></div>
+        <div class="kv-row"><span>Control channel</span><span>TCP via WS relay</span></div>
+        <div class="kv-row"><span>Sonar facing cone</span><span>±30°</span></div>
+        <div class="kv-row"><span>Out-of-bounds grace</span><span>10 s</span></div>
+      </div>
+      <div class="brief-foot">
+        <a class="btn btn-secondary" href="sensors.html">Check Phone Sensors</a>
+      </div>
+    </aside>
+  </section>
+
+  <!-- Active session -->
+  <section id="joined-screen" class="hidden" aria-label="Active session">
+    <div class="workspace">
+
+      <!-- Primary gameplay & hunter sonar -->
+      <div class="col-primary">
+
+        <!-- Game screens and caught button (SIG-12) -->
+        <section id="game-screen" class="hidden" aria-label="Round status">
+          <div id="area-warning" class="panel panel-warn hidden" role="alert">
+            <div class="panel-head">
+              <h2 class="panel-title">Play Area Alert</h2>
+              <span class="tag warn">Out of Bounds</span>
+            </div>
+            <div class="panel-body">
+              <p id="area-warning-text" class="warn-text"></p>
+            </div>
+          </div>
+
+          <div id="screen-waiting" class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Lobby</h2>
+              <span class="tag warn">Waiting</span>
+            </div>
+            <div class="panel-body">
+              <p class="lobby-copy">Waiting for the host to start the round. Keep this tab open so GPS keeps sending.</p>
+            </div>
+          </div>
+
+          <div id="screen-round" class="panel panel-live hidden">
+            <div class="panel-head">
+              <h2 class="panel-title">Round Timer</h2>
+              <span id="round-live-tag" class="tag good role-live">Live</span>
+            </div>
+            <div class="panel-body">
+              <div id="round-timer" class="timer-hero">-</div>
+              <p id="round-status" class="round-directive"></p>
+              <div class="bar-track" aria-hidden="true"><div id="round-bar" class="bar-fill"></div></div>
+              <button id="caught-btn" class="btn btn-danger hidden" type="button">I'm caught</button>
+            </div>
+          </div>
+
+          <div id="screen-dq" class="panel panel-danger hidden">
+            <div class="panel-head">
+              <h2 class="panel-title">Status</h2>
+              <span class="tag bad">Disqualified</span>
+            </div>
+            <div class="panel-body">
+              <p class="outcome bad">Out of Bounds</p>
+              <p class="outcome-reason">You stayed outside the play area too long. Wait for the round to end.</p>
+            </div>
+          </div>
+
+          <div id="screen-round-over" class="panel hidden">
+            <div class="panel-head">
+              <h2 class="panel-title">Match Result</h2>
+              <span class="tag">Round Over</span>
+            </div>
+            <div class="panel-body">
+              <p id="round-outcome" class="outcome"></p>
+              <p id="round-reason" class="outcome-reason"></p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Hunter sonar (SIG-11) -->
+        <section id="sonar-screen" class="hidden" aria-label="Hunter sonar">
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Sonar</h2>
+              <span id="sonar-facing" class="tag">Standby</span>
+            </div>
+
+            <div id="sonar-ring" class="sonar-readout">
+              <div>
+                <span id="sonar-dist" class="sonar-dist-hero is-idle">Waiting...</span>
+                <span class="sonar-sub">Distance to nearest hider</span>
+              </div>
+              <div class="sonar-rate-col">
+                <span class="sonar-rate-label">Beep Rate</span>
+                <span id="sonar-rate" class="sonar-rate-val">-</span>
+              </div>
+            </div>
+
+            <div class="sonar-controls">
+              <div id="sonar-ticks" class="sonar-meter" aria-hidden="true">
+                <div class="sonar-seg"></div><div class="sonar-seg"></div><div class="sonar-seg"></div><div class="sonar-seg"></div><div class="sonar-seg"></div>
+                <div class="sonar-seg"></div><div class="sonar-seg"></div><div class="sonar-seg"></div><div class="sonar-seg"></div><div class="sonar-seg"></div>
+              </div>
+              <div class="sonar-scale" aria-hidden="true">
+                <span>100 m</span>
+                <span>50 m</span>
+                <span>5 m</span>
+              </div>
+
+              <button id="sonar-mute" class="btn btn-secondary" type="button">Mute sonar</button>
+            </div>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- Position updates & player list -->
+      <div class="col-telemetry">
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">Position</h2>
+            <span class="tag">UDP 2s</span>
+          </div>
+          <div class="tel-grid">
+            <div class="tel-cell">
+              <span class="tel-k">GPS Accuracy</span>
+              <span id="gps-acc" class="tel-v warn">waiting</span>
+            </div>
+            <div class="tel-cell" id="heading-row">
+              <span class="tel-k">Heading</span>
+              <span id="heading" class="tel-v">-</span>
+            </div>
+            <div class="tel-cell span-2">
+              <span class="tel-k">Coordinates</span>
+              <span id="gps" class="tel-v warn">waiting for fix...</span>
+            </div>
+            <div class="tel-cell span-2">
+              <span class="tel-k">Last Sent</span>
+              <span id="last-sent" class="tel-v">-</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">Players</h2>
+            <span id="players-count" class="tag">0 / 8</span>
+          </div>
+          <ul id="players" class="roster-list"></ul>
+        </div>
+
+        <button id="rejoin" class="btn btn-primary btn-rejoin hidden" type="button">Back to Join Screen</button>
+
+      </div>
+
+    </div>
+  </section>
+
+</main>
 
 <script src="sensors.js"></script>
 <script src="net.js"></script>

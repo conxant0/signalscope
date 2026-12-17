@@ -1,9 +1,9 @@
 // Sonar beep for the hunter (SIG-11).
 // Needs net.js and join.js loaded first.
 //
-// While joined as hunter, asks the server for sonar every 2 s and plays a
-// Web Audio beep whose rate speeds up as distance shrinks, with a higher
-// pitch when facing the nearest hider.
+// During a round, asks the server for sonar every 2 s and plays a Web Audio
+// beep whose rate speeds up as distance shrinks, with a higher pitch when
+// facing the nearest hider.
 
 (() => {
 
@@ -27,9 +27,21 @@ let audioCtx = null;
 let muted = false;
 let latest = { distance: null, facing: false };
 
-function setText(id, text, cls) {
-  $(id).textContent = text;
-  $(id).className = cls || "";
+function setEl(id, text, cls) {
+  const el = $(id);
+  if (!el) return;
+  el.textContent = text;
+  el.className = cls || "";
+}
+
+function setMeter(litCount, facing) {
+  const wrap = $("sonar-ticks");
+  if (!wrap) return;
+  const segs = wrap.children;
+  for (let i = 0; i < segs.length; i++) {
+    const on = i < litCount;
+    segs[i].className = "sonar-seg" + (on ? (facing ? " on facing" : " on") : "");
+  }
 }
 
 // ---------- Web Audio ----------
@@ -76,9 +88,10 @@ function stopBeepLoop() {
 
 function flashRing(facing) {
   const ring = $("sonar-ring");
+  if (!ring) return;
   ring.classList.remove("facing", "away", "pulse");
   ring.classList.add(facing ? "facing" : "away", "pulse");
-  setTimeout(() => ring.classList.remove("pulse"), 140);
+  setTimeout(() => ring.classList.remove("pulse"), 130);
 }
 
 function scheduleNextBeep() {
@@ -100,21 +113,41 @@ function requestSonar() {
   Net.sendSonar();
 }
 
-function onJoined() {
-  if (window.Me.role !== "hunter") {
-    $("sonar-screen").classList.add("hidden");
-    return;
-  }
+function resetSonarDisplay(label, rateLabel) {
+  setEl("sonar-dist", label, "sonar-dist-hero is-idle");
+  setEl("sonar-facing", "Standby", "tag");
+  setEl("sonar-rate", rateLabel, "sonar-rate-val");
+  const ring = $("sonar-ring");
+  if (ring) ring.classList.remove("facing", "away", "pulse");
+  setMeter(0, false);
+}
 
-  latest = { distance: null, facing: false };
-  setText("sonar-dist", "waiting...", "warn");
-  setText("sonar-facing", "-", "");
-  setText("sonar-rate", "-", "");
-  $("sonar-screen").classList.remove("hidden");
-
-  requestSonar();
+function stopSonar() {
   clearInterval(requestTimer);
+  requestTimer = null;
+  stopBeepLoop();
+  latest = { distance: null, facing: false };
+  resetSonarDisplay("Waiting...", "-");
+  $("sonar-screen").classList.add("hidden");
+}
+
+function onJoined() {
+  // Server only returns distances while a round is running, so wait for ROUND_START.
+  stopSonar();
+}
+
+function onRoundStart() {
+  if (window.Me.role !== "hunter" || window.Me.id === null) return;
+  resetSonarDisplay("Waiting...", "-");
+  $("sonar-screen").classList.remove("hidden");
+  clearInterval(requestTimer);
+  requestSonar();
   requestTimer = setInterval(requestSonar, SONAR_EVERY_MS);
+}
+
+function onRoundEnd() {
+  if (window.Me.role !== "hunter") return;
+  stopSonar();
 }
 
 function onSonar(data) {
@@ -125,50 +158,52 @@ function onSonar(data) {
   latest = data;
 
   if (data.distance === null) {
-    setText("sonar-dist", "no hider signal", "warn");
-    setText("sonar-facing", "-", "");
-    setText("sonar-rate", "paused", "warn");
+    resetSonarDisplay("No hider signal", "paused");
     stopBeepLoop();
     return;
   }
 
   const interval = beepIntervalMs(data.distance);
-  setText("sonar-dist", Math.round(data.distance) + " m", "sonar-dist-hero " + (data.distance <= 15 ? "good" : ""));
-  if (veryClose) setText("sonar-facing", "very close!", "good");
-  else setText("sonar-facing", data.facing ? "yes (within 30°)" : "no", data.facing ? "good" : "warn");
-  setText("sonar-rate", (interval / 1000).toFixed(2) + " s", "");
+  setEl("sonar-dist", Math.round(data.distance) + " m", "sonar-dist-hero" + (data.distance <= 15 ? " good" : ""));
+  if (veryClose) {
+    setEl("sonar-facing", "Very close!", "tag good");
+  } else {
+    setEl("sonar-facing", data.facing ? "Facing (±30°)" : "Not facing", "tag " + (data.facing ? "good" : "warn"));
+  }
+  setEl("sonar-rate", (interval / 1000).toFixed(2) + " s", "sonar-rate-val");
 
   const pct = Math.round((1 - (Math.max(MIN_DIST_M, Math.min(MAX_DIST_M, data.distance)) - MIN_DIST_M) / (MAX_DIST_M - MIN_DIST_M)) * 100);
-  const bar = $("sonar-bar");
-  bar.style.width = Math.max(8, pct) + "%";
-  bar.className = "bar-fill" + (data.facing ? " facing" : "");
+  setMeter(Math.max(1, Math.round(pct / 10)), data.facing);
+
+  const ring = $("sonar-ring");
+  if (ring) {
+    ring.classList.toggle("facing", data.facing);
+    ring.classList.toggle("away", !data.facing);
+  }
 
   if (beepTimer === null) {
     scheduleNextBeep();
   }
 }
 
-function stopSonar() {
-  clearInterval(requestTimer);
-  requestTimer = null;
-  stopBeepLoop();
-  latest = { distance: null, facing: false };
-  $("sonar-screen").classList.add("hidden");
-}
-
 function toggleMute() {
   unlockAudio();
   muted = !muted;
-  $("sonar-mute").textContent = muted ? "Unmute sonar" : "Mute sonar";
+  const btn = $("sonar-mute");
+  btn.textContent = muted ? "Unmute sonar" : "Mute sonar";
+  btn.classList.toggle("is-muted", muted);
 }
 
 // ---------- wire up ----------
 
+$("join-form").addEventListener("submit", unlockAudio);
 $("join").addEventListener("click", unlockAudio);
 $("sonar-mute").addEventListener("click", toggleMute);
 $("rejoin").addEventListener("click", stopSonar);
 
 Net.on("onJoined", onJoined);
+Net.on("onRoundStart", onRoundStart);
+Net.on("onRoundEnd", onRoundEnd);
 Net.on("onSonar", onSonar);
 Net.on("onClose", stopSonar);
 

@@ -3,110 +3,120 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Signalscope sensor test</title>
-<style>
-  body {
-    font-family: system-ui, sans-serif;
-    margin: 0;
-    padding: 16px;
-    background: #111;
-    color: #eee;
-  }
-  h1 { font-size: 1.3rem; margin: 0 0 12px; }
-  button {
-    width: 100%;
-    padding: 14px;
-    font-size: 1.1rem;
-    border: none;
-    border-radius: 8px;
-    background: #2e7d32;
-    color: #fff;
-  }
-  button:disabled { background: #555; }
-  .card {
-    background: #1e1e1e;
-    border-radius: 8px;
-    padding: 12px;
-    margin-top: 12px;
-  }
-  .card h2 { font-size: 1rem; margin: 0 0 8px; color: #aaa; }
-  .row { display: flex; justify-content: space-between; padding: 3px 0; }
-  .row span:last-child { font-family: monospace; }
-  .warn { color: #ffb74d; }
-  .bad { color: #ef5350; }
-  .good { color: #81c784; }
-  #compass {
-    width: 120px;
-    height: 120px;
-    margin: 8px auto 0;
-    border: 2px solid #555;
-    border-radius: 50%;
-    position: relative;
-  }
-  #needle {
-    position: absolute;
-    left: 50%;
-    top: 10px;
-    width: 4px;
-    height: 50px;
-    margin-left: -2px;
-    background: #ef5350;
-    transform-origin: 50% 50px;
-  }
-  #compass .n {
-    position: absolute;
-    top: -22px;
-    width: 100%;
-    text-align: center;
-    color: #aaa;
-  }
-  #log { font-family: monospace; font-size: 0.8rem; white-space: pre-wrap; color: #aaa; }
-</style>
+<meta name="theme-color" content="#0f1217">
+<title>Signalscope — Sensor Test</title>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-<h1>Signalscope sensor test</h1>
-<p id="secure"></p>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="index.html">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <span>Signalscope</span>
+    </a>
+    <div class="topbar-right">
+      <a class="nav-link" href="index.html">Back to Game</a>
+    </div>
+  </div>
+</header>
 
-<button id="start">Start GPS + compass</button>
+<main class="sensors-main sensors-stack">
+  <div class="sensors-header">
+    <div>
+      <h1 class="page-heading">Sensor Test</h1>
+      <p id="secure" class="sensors-secure" role="status"></p>
+    </div>
+    <button id="start" class="btn btn-primary sensors-start" type="button">Start GPS + Compass</button>
+  </div>
 
-<div class="card">
-  <h2>GPS</h2>
-  <div class="row"><span>Status</span><span id="gps-status">not started</span></div>
-  <div class="row"><span>Latitude</span><span id="lat">-</span></div>
-  <div class="row"><span>Longitude</span><span id="lon">-</span></div>
-  <div class="row"><span>Accuracy</span><span id="acc">-</span></div>
-  <div class="row"><span>Updates</span><span id="gps-count">0</span></div>
-  <div class="row"><span>Last update</span><span id="gps-age">-</span></div>
-</div>
+  <div class="sensors-grid">
+    <section class="panel" aria-label="GPS readings">
+      <div class="panel-head">
+        <h2 class="panel-title">GPS</h2>
+        <span id="gps-status" class="tag">Not started</span>
+      </div>
+      <div id="gps-alert" class="sensor-alert hidden" role="status"></div>
+      <div>
+        <div class="kv-row"><span>Latitude</span><span id="lat" class="mono">-</span></div>
+        <div class="kv-row"><span>Longitude</span><span id="lon" class="mono">-</span></div>
+        <div class="kv-row"><span>Accuracy</span><span id="acc" class="mono">-</span></div>
+        <div class="kv-row"><span>Updates</span><span id="gps-count" class="mono">0</span></div>
+        <div class="kv-row"><span>Last update</span><span id="gps-age" class="mono">-</span></div>
+      </div>
+    </section>
 
-<div class="card">
-  <h2>Compass</h2>
-  <div class="row"><span>Status</span><span id="compass-status">not started</span></div>
-  <div class="row"><span>Heading</span><span id="heading">-</span></div>
-  <div class="row"><span>Source</span><span id="source">-</span></div>
-  <div id="compass"><span class="n">N</span><div id="needle"></div></div>
-  <p style="font-size:0.8rem;color:#888">The needle points where the top of the phone is facing.</p>
-</div>
+    <section class="panel" aria-label="Compass readings">
+      <div class="panel-head">
+        <h2 class="panel-title">Compass</h2>
+        <span id="compass-status" class="tag">Not started</span>
+      </div>
+      <div id="compass-alert" class="sensor-alert hidden" role="status"></div>
+      <div>
+        <div class="kv-row"><span>Heading</span><span id="heading" class="mono">-</span></div>
+        <div class="kv-row"><span>Source</span><span id="source" class="mono">-</span></div>
+      </div>
+      <div class="compass-stage">
+        <div class="compass-dial" aria-label="Compass dial">
+          <svg class="compass-svg" viewBox="0 0 160 160" fill="none" aria-hidden="true">
+            <circle cx="80" cy="80" r="62" stroke="#43506b" stroke-width="2"/>
+            <circle cx="80" cy="80" r="46" stroke="#2c3547" stroke-width="1" stroke-dasharray="3 4"/>
+            <g stroke="#43506b" stroke-width="1.5">
+              <line x1="80" y1="18" x2="80" y2="24" transform="rotate(30 80 80)"/>
+              <line x1="80" y1="18" x2="80" y2="24" transform="rotate(60 80 80)"/>
+              <line x1="80" y1="18" x2="80" y2="24" transform="rotate(120 80 80)"/>
+              <line x1="80" y1="18" x2="80" y2="24" transform="rotate(150 80 80)"/>
+              <line x1="80" y1="18" x2="80" y2="24" transform="rotate(210 80 80)"/>
+              <line x1="80" y1="18" x2="80" y2="24" transform="rotate(240 80 80)"/>
+              <line x1="80" y1="18" x2="80" y2="24" transform="rotate(300 80 80)"/>
+              <line x1="80" y1="18" x2="80" y2="24" transform="rotate(330 80 80)"/>
+            </g>
+            <path d="M80 18v9M80 133v9M18 80h9M133 80h9" stroke="#93a0b6" stroke-width="2"/>
+            <text x="80" y="12" text-anchor="middle" fill="#c6f432" font-family="system-ui, sans-serif" font-size="11" font-weight="700">N</text>
+            <text x="151" y="84" text-anchor="middle" fill="#93a0b6" font-family="system-ui, sans-serif" font-size="10" font-weight="700">E</text>
+            <text x="80" y="156" text-anchor="middle" fill="#93a0b6" font-family="system-ui, sans-serif" font-size="10" font-weight="700">S</text>
+            <text x="9" y="84" text-anchor="middle" fill="#93a0b6" font-family="system-ui, sans-serif" font-size="10" font-weight="700">W</text>
+          </svg>
+          <div id="needle"></div>
+        </div>
+        <p class="compass-caption">Needle points where the top of the phone is facing.</p>
+      </div>
+    </section>
+  </div>
 
-<div class="card">
-  <h2>Device</h2>
-  <div id="log"></div>
-</div>
+  <section class="panel" aria-label="Device details">
+    <div class="panel-head">
+      <h2 class="panel-title">Device</h2>
+      <span class="tag">Local only</span>
+    </div>
+    <div id="log" class="device-log"></div>
+  </section>
+</main>
 
 <script src="sensors.js"></script>
 <script>
-// small helper so the code below stays short
 const $ = (id) => document.getElementById(id);
 
-function setStatus(id, text, cls) {
-  $(id).textContent = text;
-  $(id).className = cls || "";
+function setTag(id, text, cls) {
+  const el = $(id);
+  el.textContent = text;
+  el.className = "tag" + (cls ? " " + cls : "");
+}
+
+function setAlert(id, text, kind) {
+  const el = $(id);
+  if (!text) {
+    el.textContent = "";
+    el.className = "sensor-alert hidden";
+    return;
+  }
+  el.textContent = text;
+  el.className = "sensor-alert" + (kind === "warn" ? " warn" : "");
 }
 
 // GPS and compass only work on https (or localhost)
 if (window.isSecureContext) {
-  $("secure").innerHTML = '<span class="good">Secure page (HTTPS or localhost), sensors allowed.</span>';
+  $("secure").innerHTML = '<span class="good">Secure page (HTTPS or localhost) — sensors allowed.</span>';
 } else {
   $("secure").innerHTML = '<span class="bad">Not HTTPS. Open this through the tunnel or GPS/compass will be blocked.</span>';
 }
@@ -114,33 +124,49 @@ if (window.isSecureContext) {
 $("log").textContent = navigator.userAgent;
 
 let gpsCount = 0;
+let needleDeg = null;
 
 function onGps(fix) {
   gpsCount++;
+  setAlert("gps-alert", "");
   $("lat").textContent = fix.lat.toFixed(6);
   $("lon").textContent = fix.lon.toFixed(6);
   $("acc").textContent = "±" + Math.round(fix.accuracy) + " m";
   $("gps-count").textContent = gpsCount;
 
   // rough guide: under 15m is fine for the game, over 30m is pretty bad
-  if (fix.accuracy <= 15) setStatus("gps-status", "good", "good");
-  else if (fix.accuracy <= 30) setStatus("gps-status", "ok", "warn");
-  else setStatus("gps-status", "poor accuracy", "bad");
+  if (fix.accuracy <= 15) setTag("gps-status", "Good", "good");
+  else if (fix.accuracy <= 30) setTag("gps-status", "OK", "warn");
+  else setTag("gps-status", "Poor", "bad");
 }
 
 function onGpsError(err) {
-  setStatus("gps-status", Sensors.gpsErrorText(err), err.code === 3 ? "warn" : "bad");
+  const shortLabel = err.code === 1 ? "Denied" : err.code === 2 ? "No signal" : err.code === 3 ? "Timeout" : "Error";
+  const kind = err.code === 3 ? "warn" : "bad";
+  setTag("gps-status", shortLabel, kind);
+  setAlert("gps-alert", Sensors.gpsErrorText(err), kind);
 }
 
 function onHeading(deg, source) {
-  $("heading").textContent = Math.round(deg) + "° " + Sensors.directionName(deg);
+  setAlert("compass-alert", "");
+  const rounded = Math.round(deg) % 360;
+  $("heading").textContent = rounded + "° " + Sensors.directionName(deg);
   $("source").textContent = source;
-  $("needle").style.transform = "rotate(" + deg + "deg)";
-  setStatus("compass-status", "working", "good");
+
+  // unwrap angle so crossing 0/360 doesn't spin the needle the long way around
+  if (needleDeg === null) {
+    needleDeg = deg;
+  } else {
+    needleDeg += ((((deg - needleDeg) % 360) + 540) % 360) - 180;
+  }
+  $("needle").style.transform = "rotate(" + needleDeg + "deg)";
+  setTag("compass-status", "Working", "good");
 }
 
 function onCompassStatus(text, ok) {
-  setStatus("compass-status", text, ok === false ? "bad" : "warn");
+  const kind = ok === false ? "bad" : "warn";
+  setTag("compass-status", ok === false ? "Unavailable" : "Waiting", kind);
+  setAlert("compass-alert", text, kind);
 }
 
 // show how long ago the last fix came in, so we can tell if it froze
@@ -153,7 +179,7 @@ setInterval(() => {
 $("start").addEventListener("click", () => {
   $("start").disabled = true;
   $("start").textContent = "Running";
-  setStatus("gps-status", "waiting for fix...", "warn");
+  setTag("gps-status", "Waiting", "warn");
   Sensors.start({ onGps, onGpsError, onHeading, onCompassStatus });
 });
 </script>
