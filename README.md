@@ -44,6 +44,7 @@ To start a round, type `start` in the server's own terminal. You need a hunter a
 
 - A hider types `CAUGHT` when they're found. Everyone gets `CAUGHT <id>`.
 - The round ends with `ROUND_END hunter all_hiders_caught` or `ROUND_END hiders time_up`. Type `start` again for another round.
+- If the hunter disconnects, the round ends with `ROUND_END hiders seeker_disconnected`, so a new hunter can join. If every hider disconnects, it ends with `ROUND_END hunter no_active_hiders`.
 - Joining during a round gets `ERROR round_in_progress`. Wait for it to end.
 
 More about joining:
