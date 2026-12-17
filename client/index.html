@@ -195,31 +195,6 @@
   <p id="join-msg"></p>
 </section>
 
-<!-- Shown after joining (SIG-10). Game screens from SIG-11/SIG-12 can go below this. -->
-<section id="joined-screen" class="hidden">
-  <div class="card">
-    <h2>You</h2>
-    <div class="row"><span>Name</span><span id="me-name">-</span></div>
-    <div class="row"><span>Role</span><span id="me-role">-</span></div>
-    <div class="row"><span>Player ID</span><span id="me-id">-</span></div>
-    <div class="row"><span>Connection</span><span id="conn">-</span></div>
-  </div>
-
-  <div class="card">
-    <h2>Sending position</h2>
-    <div class="row"><span>GPS</span><span id="gps">waiting...</span></div>
-    <div class="row" id="heading-row"><span>Heading</span><span id="heading">-</span></div>
-    <div class="row"><span>Last sent</span><span id="last-sent">-</span></div>
-  </div>
-
-  <div class="card">
-    <h2>Players</h2>
-    <ul id="players"></ul>
-  </div>
-
-  <button id="rejoin" class="hidden">Back to join screen</button>
-</section>
-
 <!-- Game screens and caught button (SIG-12) -->
 <section id="game-screen" class="hidden">
   <div id="area-warning" class="card banner-warn hidden">
@@ -268,6 +243,31 @@
     <div class="row"><span>Beep interval</span><span id="sonar-rate">-</span></div>
     <button id="sonar-mute">Mute sonar</button>
   </div>
+</section>
+
+<!-- Shown after joining (SIG-10). Below the game screens so the sonar and caught button are seen first on a phone. -->
+<section id="joined-screen" class="hidden">
+  <div class="card">
+    <h2>You</h2>
+    <div class="row"><span>Name</span><span id="me-name">-</span></div>
+    <div class="row"><span>Role</span><span id="me-role">-</span></div>
+    <div class="row"><span>Player ID</span><span id="me-id">-</span></div>
+    <div class="row"><span>Connection</span><span id="conn">-</span></div>
+  </div>
+
+  <div class="card">
+    <h2>Sending position</h2>
+    <div class="row"><span>GPS</span><span id="gps">waiting...</span></div>
+    <div class="row" id="heading-row"><span>Heading</span><span id="heading">-</span></div>
+    <div class="row"><span>Last sent</span><span id="last-sent">-</span></div>
+  </div>
+
+  <div class="card">
+    <h2>Players</h2>
+    <ul id="players"></ul>
+  </div>
+
+  <button id="rejoin" class="hidden">Back to join screen</button>
 </section>
 
 <script src="sensors.js"></script>

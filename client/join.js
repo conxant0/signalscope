@@ -60,7 +60,8 @@ const errorText = {
   game_full: "The game is full (8 players max).",
   hunter_taken: "Someone is already the hunter. Join as a hider.",
   invalid_message: "The server didn't accept that. Check your name.",
-  already_joined: "You already joined."
+  already_joined: "You already joined.",
+  round_in_progress: "A round is running. Wait for it to end, then join."
 };
 
 function onJoinClick() {
@@ -134,14 +135,17 @@ function onServerError(reason) {
   }
 }
 
-function onDisconnected() {
+function onDisconnected(code) {
   clearInterval(sendTimer);
   sendTimer = null;
 
   if (me.id === null) {
-    // never got in, probably a wrong or dead relay URL
+    // never got in. 1011 means the relay answered but the C server isn't running
     if ($("join").disabled) {
-      setText("join-msg", "Couldn't reach the relay. Check the URL and that the tunnel is running.", "bad");
+      const text = code === 1011
+        ? "The relay is up but the game server isn't running. Start the server first."
+        : "Couldn't reach the relay. Check the URL and that the tunnel is running.";
+      setText("join-msg", text, "bad");
       $("join").disabled = false;
     }
     return;
@@ -155,6 +159,9 @@ function onDisconnected() {
 
 function backToJoin() {
   Net.close();
+  clearInterval(sendTimer);
+  sendTimer = null;
+  me.id = null;  // the old ID is gone once we leave
   $("joined-screen").classList.add("hidden");
   $("join-screen").classList.remove("hidden");
   $("join").disabled = false;
@@ -163,14 +170,41 @@ function backToJoin() {
 
 // ---------- sending position ----------
 
+// GPS jumps around a few meters even when standing still, which makes the
+// sonar distance shaky. So we average the last few fixes, and trust the
+// more accurate ones more.
+const SMOOTH_FIXES = 2;  // more = smoother but slower to follow you
+const SMOOTH_MAX_AGE_MS = 6000;  // older fixes are from somewhere else already
+let recentFixes = [];
+
+function rememberFix(fix) {
+  recentFixes.push(fix);
+  if (recentFixes.length > SMOOTH_FIXES) recentFixes.shift();
+}
+
+function smoothedFix() {
+  const now = Date.now();
+  const fresh = recentFixes.filter((f) => now - f.time <= SMOOTH_MAX_AGE_MS);
+  if (fresh.length === 0) return Sensors.gps;
+
+  let lat = 0, lon = 0, total = 0;
+  for (const f of fresh) {
+    const w = 1 / Math.max(1, f.accuracy) ** 2;  // ±5 m counts 4x more than ±10 m
+    lat += f.lat * w;
+    lon += f.lon * w;
+    total += w;
+  }
+  return { lat: lat / total, lon: lon / total, time: fresh[fresh.length - 1].time };
+}
+
 function sendPosition() {
   if (!Net.isOpen()) return;
 
-  const fix = Sensors.gps;
-  if (!fix) {
+  if (!Sensors.gps) {
     setText("last-sent", "waiting for GPS...", "warn");
     return;
   }
+  const fix = smoothedFix();
 
   seq++;
   const heading = me.role === "hunter" ? Sensors.heading : null;
@@ -183,6 +217,7 @@ function sendPosition() {
 // ---------- showing stuff ----------
 
 function showGps(fix) {
+  rememberFix(fix);
   const acc = Math.round(fix.accuracy);
   const cls = acc <= 15 ? "good" : acc <= 30 ? "warn" : "bad";
   setText("gps", fix.lat.toFixed(5) + ", " + fix.lon.toFixed(5) + " ±" + acc + " m", cls);

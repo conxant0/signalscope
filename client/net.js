@@ -46,7 +46,8 @@ Net.connect = function (url, handlers) {
 
   // ignore events from an old socket we already replaced
   ws.onopen = () => { if (ws === Net.ws) Net._call("onOpen"); };
-  ws.onclose = () => { if (ws === Net.ws) { Net.ws = null; Net._call("onClose"); } };
+  // pass the close code along, 1011 is the relay saying the C server is down
+  ws.onclose = (e) => { if (ws === Net.ws) { Net.ws = null; Net._call("onClose", e.code); } };
   ws.onerror = () => {};  // onclose always follows, so we handle it there
   ws.onmessage = (e) => { if (ws === Net.ws) Net._receive(String(e.data)); };
 };

@@ -1,12 +1,12 @@
 # Signalscope
 
-Signalscope is a real-life hide and seek project for CMSC 137. A C server takes position updates and game messages from phones, a Python relay passes those messages to the browser, and the page shows a short radar when the seeker pings.
+Signalscope is a real-life hide and seek project for CMSC 137. Phones send their position to a C server through a Python relay. The hunter's phone beeps faster as it gets closer to the nearest hider, and changes tone when it faces them. Hiders tap "I'm caught" themselves.
 
 ## Folder layout
 
-- `server/` — C server. One UDP socket for position packets (id, seq, lat, lon, about once a second). One TCP socket for join, ping, caught, and round start/end.
+- `server/` — C server. One UDP socket for position packets (id, seq, lat, lon, heading for the hunter, every 2 s). One TCP socket for join, sonar, caught, and round start/end.
 - `relay/` — Python WebSocket relay. It forwards messages between the browser and the C server.
-- `client/` — One HTML page. It reads GPS and draws a north-up radar for 3 seconds when the seeker pings.
+- `client/` — One HTML page. It reads GPS and the compass, plays the hunter's sonar beep, and shows the round screens.
 
 ## How to build and run
 
@@ -117,6 +117,10 @@ pip install -r requirements.txt
 python relay.py
 ```
 
+Run the relay in the same place as the server (both in WSL, or both on the same Linux or Mac). Positions go to the server over UDP on `127.0.0.1`, and on many setups Windows doesn't pass UDP on localhost into WSL. If phones join fine but the hunter's sonar always says "no hider signal", check this first: type `positions` in the server terminal and see if position lines show up.
+
+To run the tests: `cd relay` then `python -m unittest -v`.
+
 ### Client
 
 Open the page over HTTPS with a Cloudflared Quick Tunnel. No account or domain required.
@@ -184,7 +188,7 @@ POS <seq> <lat> <lon> [heading]     heading only from the hunter
 
 #### Testing without the real relay
 
-`tools/fake_relay.py` pretends to be the relay and server. It answers `JOIN` like the server does and prints every `POS` it gets. Delete it once the real relay (SIG-9) works.
+`tools/fake_relay.py` pretends to be the relay and server. It answers `JOIN` like the server does and prints every `POS` it gets. It only knows joining, not rounds or sonar, so use the real relay and server when you can.
 
 ```
 pip install -r relay/requirements.txt
@@ -195,7 +199,7 @@ On the laptop, open `http://localhost:8080` and the relay URL is filled in for y
 
 ## Message formats
 
-TODO: SIG-4.
+The full list of messages is at the top of `server/protocol.h` and `client/net.js`. The server and relay sections above show how each one is used.
 
 ## Workflow
 
