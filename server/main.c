@@ -65,6 +65,7 @@ static double now_seconds(void)
 static int round_seconds = DEFAULT_ROUND_SECONDS;
 static struct play_area area;
 static time_t round_end_time = 0;  // 0 means no round is running
+static int show_positions = 0;
 
 static void send_error(struct client *c, const char *reason)
 {
@@ -500,14 +501,16 @@ static void read_position(int udp)
     long seq;
     double lat, lon;
     if (!parse_position(buf, &id, &seq, &lat, &lon, &heading)) {
-        printf("bad position packet ignored\n");
+        if (show_positions)
+            printf("bad position packet ignored\n");
         return;
     }
 
     switch (players_update_position(id, seq, lat, lon, heading,
                                     now_seconds())) {
     case POSITION_UNKNOWN_PLAYER:
-        printf("position for unknown player %d ignored\n", id);
+        if (show_positions)
+            printf("position for unknown player %d ignored\n", id);
         return;
     case POSITION_OLD:
         return;  // late or repeated packet, nothing to do
@@ -518,10 +521,10 @@ static void read_position(int udp)
         break;
     }
 
-    if (heading >= 0)
+    if (show_positions && heading >= 0)
         printf("player %d #%ld at %.6f, %.6f facing %d\n", id, seq, lat,
                lon, heading);
-    else
+    else if (show_positions)
         printf("player %d #%ld at %.6f, %.6f\n", id, seq, lat, lon);
 
     check_area_position(id);
@@ -545,10 +548,15 @@ static int read_stdin(void)
         return 0;
 
     buf[n] = '\0';
-    if (strcmp(buf, "start\n") == 0)
+    if (strcmp(buf, "start\n") == 0) {
         start_round();
-    else
-        printf("type \"start\" to start a round\n");
+    } else if (strcmp(buf, "positions\n") == 0) {
+        show_positions = !show_positions;
+        printf("position lines %s\n", show_positions ? "on" : "off");
+    } else {
+        printf("type \"start\" to start a round, \"positions\" to show or "
+               "hide position lines\n");
+    }
     return 1;
 }
 
@@ -620,7 +628,8 @@ int main(int argc, char **argv)
     int listener = open_listener(port);
     int udp = open_udp(port);
     printf("listening on TCP and UDP port %d\n", port);
-    printf("type \"start\" to start a round\n");
+    printf("type \"start\" to start a round, \"positions\" to show or "
+           "hide position lines\n");
 
     int stdin_fd = STDIN_FILENO;
 
