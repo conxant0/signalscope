@@ -1,9 +1,9 @@
 // Caught button and round screens (SIG-12).
 // Needs net.js and join.js loaded first.
 //
-// Shows simple screens below #joined-screen for:
+// Shows round status screens inside #game-screen for:
 //   - waiting for round to start
-//   - round started (with timer + "I'm caught" button for hiders)
+//   - round started (with timer + two-tap "I'm caught" button for hiders)
 //   - out-of-area warning banner
 //   - disqualified screen
 //   - round over with win / lose outcome
@@ -16,6 +16,7 @@ const REASON_TEXT = {
   all_hiders_caught: "All hiders were caught.",
   all_hiders_eliminated: "No active hiders remain.",
   no_active_hiders: "No active hiders remain.",
+  timeout: "Time ran out.",
   time_up: "Time ran out.",
   seeker_disqualified: "The hunter was disqualified.",
   seeker_disconnected: "The hunter disconnected."
@@ -45,7 +46,7 @@ function formatTime(sec) {
   const s = Math.max(0, Math.ceil(sec));
   const m = Math.floor(s / 60);
   const rem = s % 60;
-  return m + ":" + String(rem).padStart(2, "0");
+  return String(m).padStart(2, "0") + ":" + String(rem).padStart(2, "0");
 }
 
 function stopTimer() {
@@ -91,6 +92,7 @@ function onJoined() {
   isCaught = false;
   isDisqualified = false;
   hideAreaWarning();
+  if (window.SignalscopeRoster) window.SignalscopeRoster.clearStates();
 
   $("game-screen").classList.remove("hidden");
   showOnly("screen-waiting");
@@ -103,12 +105,13 @@ function onRoundStart(data) {
   isCaught = false;
   isDisqualified = false;
   hideAreaWarning();
+  if (window.SignalscopeRoster) window.SignalscopeRoster.clearStates();
 
   const isHider = window.Me.role === "hider";
   $("caught-btn").classList.toggle("hidden", !isHider);
   $("caught-btn").disabled = false;
   $("caught-btn").textContent = "I'm caught";
-  setText("round-status", isHider ? "Hide! Don't get caught." : "Hunt! Find the hiders.", "good");
+  setText("round-status", isHider ? "Hide! Stay inside bounds." : "Hunt! Follow the sonar.", "round-directive");
 
   if (data && data.duration !== null) {
     roundTotalSec = data.duration;
@@ -126,21 +129,22 @@ function onRoundStart(data) {
 }
 
 function onCaught(playerId) {
+  if (window.SignalscopeRoster) window.SignalscopeRoster.setPlayerState(playerId, "CAUGHT");
   if (playerId !== window.Me.id) return;
 
   isCaught = true;
   $("caught-btn").disabled = true;
   $("caught-btn").textContent = "Caught";
-  setText("round-status", "You're caught. Waiting for round to end.", "bad");
+  setText("round-status", "Caught — waiting for round end.", "round-directive bad");
 }
 
 function onAreaWarn(secondsLeft) {
   if (window.Me.id === null || isDisqualified) return;
 
   const msg = secondsLeft !== null
-    ? "Out of play area! Return within " + Math.ceil(secondsLeft) + " s or you'll be disqualified."
-    : "Out of play area! Return immediately or you'll be disqualified.";
-  setText("area-warning-text", msg, "warn");
+    ? "Return inside the play area within " + Math.ceil(secondsLeft) + " s or you'll be disqualified."
+    : "Return inside the play area immediately or you'll be disqualified.";
+  setText("area-warning-text", msg, "warn-text");
   $("area-warning").classList.remove("hidden");
 }
 
@@ -149,6 +153,7 @@ function onAreaClear() {
 }
 
 function onDisqualified(playerId) {
+  if (window.SignalscopeRoster) window.SignalscopeRoster.setPlayerState(playerId, "DQ");
   if (playerId !== window.Me.id) return;
 
   isDisqualified = true;
@@ -170,15 +175,15 @@ function onRoundEnd(data) {
     (window.Me.role === "hider" && (winner === "hiders" || winner === "hider"));
 
   const card = $("screen-round-over");
-  card.classList.remove("card-win", "card-lose");
+  card.classList.remove("panel-win", "panel-danger");
   if (winner) {
-    card.classList.add(won ? "card-win" : "card-lose");
-    setText("round-outcome", won ? "You Win!" : "You Lose", won ? "outcome good" : "outcome bad");
+    card.classList.add(won ? "panel-win" : "panel-danger");
+    setText("round-outcome", won ? "You Win" : "You Lose", won ? "outcome good" : "outcome bad");
   } else {
     setText("round-outcome", "Round Over", "outcome");
   }
 
-  setText("round-reason", REASON_TEXT[reason] || reason || "The round has ended.", "small");
+  setText("round-reason", REASON_TEXT[reason] || reason || "The round has ended.", "outcome-reason");
   showOnly("screen-round-over");
 }
 

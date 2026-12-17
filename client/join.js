@@ -15,10 +15,20 @@ let seq = 0;
 let sendTimer = null;
 let sensorsStarted = false;
 let wakeLock = null;
+let lastPlayers = [];
+const playerStates = new Map();
 
-function setText(id, text, cls) {
-  $(id).textContent = text;
-  $(id).className = cls || "";
+function setEl(id, text, baseCls, modCls) {
+  const el = $(id);
+  if (!el) return;
+  el.textContent = text;
+  el.className = [baseCls, modCls].filter(Boolean).join(" ");
+}
+
+function setConn(text, modCls) {
+  setEl("conn", text, "status-conn", modCls);
+  const dot = $("conn-dot");
+  if (dot) dot.className = ["conn-dot", modCls].filter(Boolean).join(" ");
 }
 
 // ---------- relay URL ----------
@@ -70,11 +80,13 @@ function onJoinClick() {
   const url = cleanRelayUrl($("relay").value);
 
   if (!validName(name)) {
-    setText("join-msg", "Name must be 1-16 letters, numbers, _ or - (no spaces).", "bad");
+    setEl("join-msg", "Name must be 1–16 letters, numbers, _ or - (no spaces).", "msg-line", "bad");
+    $("name").focus();
     return;
   }
   if (!url.startsWith("ws://") && !url.startsWith("wss://")) {
-    setText("join-msg", "Enter the relay URL (wss://…).", "bad");
+    setEl("join-msg", "Enter the relay URL (wss://…).", "msg-line", "bad");
+    $("relay").focus();
     return;
   }
 
@@ -83,9 +95,12 @@ function onJoinClick() {
     sensorsStarted = true;
     Sensors.start({
       onGps: showGps,
-      onGpsError: (err) => setText("gps", Sensors.gpsErrorText(err), "bad"),
+      onGpsError: (err) => {
+        setEl("gps", Sensors.gpsErrorText(err), "tel-v", "bad");
+        setEl("gps-acc", "error", "tel-v", "bad");
+      },
       onHeading: showHeading,
-      onCompassStatus: (text, ok) => setText("heading", text, ok === false ? "bad" : "warn")
+      onCompassStatus: (text, ok) => setEl("heading", text, "tel-v", ok === false ? "bad" : "warn")
     });
   }
   keepScreenOn();
@@ -95,7 +110,7 @@ function onJoinClick() {
   saveRelayUrl(url);
   $("relay").value = url;
   $("join").disabled = true;
-  setText("join-msg", "Connecting...", "warn");
+  setEl("join-msg", "Connecting to relay...", "msg-line", "warn");
 
   Net.connect(url, {
     onOpen: () => Net.sendJoin(me.name, me.role),
@@ -109,14 +124,28 @@ function onJoinClick() {
 function onJoined(id) {
   me.id = id;
   seq = 0;  // new connection, new ID, so sequence numbers start over
+  lastPlayers = [];
+  playerStates.clear();
+  renderPlayers();
 
-  setText("me-name", me.name);
-  setText("me-role", me.role);
-  setText("me-id", String(id));
-  setText("conn", "connected", "good");
-  $("heading-row").classList.toggle("hidden", me.role !== "hunter");
+  document.body.dataset.role = me.role;
+
+  $("header-role").textContent = me.role === "hunter" ? "Hunter" : "Hider";
+  $("header-role").classList.remove("hidden");
+  $("sensors-link").classList.add("hidden");
+  $("session-bar").classList.remove("hidden");
+
+  $("me-name").textContent = me.name;
+  $("me-id").textContent = String(id);
+  setConn("Connected", "good");
+  setEl("last-sent", "-", "tel-v", "");
+
+  const isHunter = me.role === "hunter";
+  $("heading-row").classList.toggle("hidden", !isHunter);
+  const accCell = $("gps-acc").parentElement;
+  if (accCell) accCell.classList.toggle("span-2", !isHunter);
+
   $("rejoin").classList.add("hidden");
-
   $("join-screen").classList.add("hidden");
   $("joined-screen").classList.remove("hidden");
 
@@ -127,7 +156,7 @@ function onJoined(id) {
 function onServerError(reason) {
   if (me.id === null) {
     // join got turned down, let them try again
-    setText("join-msg", errorText[reason] || "Server error: " + reason, "bad");
+    setEl("join-msg", errorText[reason] || "Server error: " + reason, "msg-line", "bad");
     Net.close();
     $("join").disabled = false;
   } else {
@@ -145,14 +174,14 @@ function onDisconnected(code) {
       const text = code === 1011
         ? "The relay is up but the game server isn't running. Start the server first."
         : "Couldn't reach the relay. Check the URL and that the tunnel is running.";
-      setText("join-msg", text, "bad");
+      setEl("join-msg", text, "msg-line", "bad");
       $("join").disabled = false;
     }
     return;
   }
 
   // the server gives a new ID on every connection, so they have to join again
-  setText("conn", "disconnected, join again", "bad");
+  setConn("Disconnected — join again", "bad");
   $("rejoin").classList.remove("hidden");
   me.id = null;
 }
@@ -162,10 +191,19 @@ function backToJoin() {
   clearInterval(sendTimer);
   sendTimer = null;
   me.id = null;  // the old ID is gone once we leave
+  lastPlayers = [];
+  playerStates.clear();
+  renderPlayers();
+  setEl("last-sent", "-", "tel-v", "");
+  delete document.body.dataset.role;
+
+  $("header-role").classList.add("hidden");
+  $("session-bar").classList.add("hidden");
+  $("sensors-link").classList.remove("hidden");
   $("joined-screen").classList.add("hidden");
   $("join-screen").classList.remove("hidden");
   $("join").disabled = false;
-  setText("join-msg", "");
+  setEl("join-msg", "", "msg-line", "");
 }
 
 // ---------- sending position ----------
@@ -201,7 +239,7 @@ function sendPosition() {
   if (!Net.isOpen()) return;
 
   if (!Sensors.gps) {
-    setText("last-sent", "waiting for GPS...", "warn");
+    setEl("last-sent", "waiting for GPS...", "tel-v", "warn");
     return;
   }
   const fix = smoothedFix();
@@ -211,7 +249,7 @@ function sendPosition() {
   Net.sendPosition(seq, fix.lat, fix.lon, heading);
 
   const age = Math.round((Date.now() - fix.time) / 1000);
-  setText("last-sent", "#" + seq + (age > 5 ? " (GPS " + age + " s old)" : ""), age > 5 ? "warn" : "good");
+  setEl("last-sent", "UDP #" + seq + (age > 5 ? " (GPS " + age + "s old)" : ""), "tel-v", age > 5 ? "warn" : "good");
 }
 
 // ---------- showing stuff ----------
@@ -220,22 +258,83 @@ function showGps(fix) {
   rememberFix(fix);
   const acc = Math.round(fix.accuracy);
   const cls = acc <= 15 ? "good" : acc <= 30 ? "warn" : "bad";
-  setText("gps", fix.lat.toFixed(5) + ", " + fix.lon.toFixed(5) + " ±" + acc + " m", cls);
+  setEl("gps", fix.lat.toFixed(5) + ", " + fix.lon.toFixed(5), "tel-v", cls);
+  setEl("gps-acc", "±" + acc + " m", "tel-v", cls);
 }
 
 function showHeading(deg) {
-  setText("heading", Math.round(deg) + "° " + Sensors.directionName(deg), "good");
+  const rounded = String(Math.round(deg) % 360).padStart(3, "0");
+  setEl("heading", rounded + "° " + Sensors.directionName(deg), "tel-v", "good");
 }
 
-function showPlayers(list) {
+function renderPlayers() {
   const ul = $("players");
   ul.innerHTML = "";
-  for (const p of list) {
+  $("players-count").textContent = lastPlayers.length + " / 8";
+
+  if (lastPlayers.length === 0) {
     const li = document.createElement("li");
-    li.textContent = p.name + " (" + p.role + ")" + (p.id === me.id ? " ← you" : "");
+    li.className = "roster-empty";
+    li.textContent = "No players connected yet.";
+    ul.appendChild(li);
+    return;
+  }
+
+  for (const p of lastPlayers) {
+    const li = document.createElement("li");
+    li.className = "player-row" + (p.id === me.id ? " is-me" : "");
+
+    const left = document.createElement("div");
+    left.className = "player-left";
+
+    const num = document.createElement("span");
+    num.className = "player-num";
+    num.textContent = "#" + p.id;
+    left.appendChild(num);
+
+    const roleTag = document.createElement("span");
+    roleTag.className = "role-code" + (p.role === "hunter" ? " hunter" : "");
+    roleTag.textContent = p.role === "hunter" ? "Hunter" : "Hider";
+    left.appendChild(roleTag);
+
+    const name = document.createElement("span");
+    name.className = "player-name";
+    name.textContent = p.name;
+    left.appendChild(name);
+
+    if (p.id === me.id) {
+      const you = document.createElement("span");
+      you.className = "you-tag";
+      you.textContent = "you";
+      left.appendChild(you);
+    }
+
+    const state = document.createElement("span");
+    const status = playerStates.get(p.id);
+    state.className = "player-state" + (status ? " out" : "");
+    state.textContent = status || "Active";
+
+    li.appendChild(left);
+    li.appendChild(state);
     ul.appendChild(li);
   }
 }
+
+function showPlayers(list) {
+  lastPlayers = Array.isArray(list) ? list : [];
+  renderPlayers();
+}
+
+window.SignalscopeRoster = {
+  setPlayerState(id, label) {
+    playerStates.set(id, label);
+    renderPlayers();
+  },
+  clearStates() {
+    playerStates.clear();
+    renderPlayers();
+  }
+};
 
 // ---------- keep the screen on ----------
 
@@ -258,7 +357,10 @@ document.addEventListener("visibilitychange", () => {
 
 window.Me = me;  // { name, role, id }, id is null when not joined
 loadRelayUrl();
-$("join").addEventListener("click", onJoinClick);
+$("join-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!$("join").disabled) onJoinClick();
+});
 $("rejoin").addEventListener("click", backToJoin);
 
 })();
