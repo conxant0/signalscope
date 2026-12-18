@@ -9,7 +9,7 @@
 
 const SONAR_EVERY_MS = 1000;
 const MIN_DIST_M = 2;      // fastest beep at or below this distance
-const MAX_DIST_M = 20;     // slowest beep at or above this distance
+const MAX_DIST_M = 12;     // slowest beep at or above this distance
 const MIN_BEEP_MS = 140;
 const MAX_BEEP_MS = 1600;
 const MIN_GAIN = 0.12;     // quieter when far
