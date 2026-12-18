@@ -6,7 +6,7 @@
 
 (() => {
 
-const SEND_EVERY_MS = 2000;  // PRD: every phone sends position about every 2 s
+const SEND_EVERY_MS = 1000;  // every phone sends position about every 1 s
 
 const $ = (id) => document.getElementById(id);
 
@@ -149,7 +149,7 @@ function onJoined(id) {
   $("join-screen").classList.add("hidden");
   $("joined-screen").classList.remove("hidden");
 
-  sendPosition();  // send one right away, then every 2 s
+  sendPosition();  // send one right away, then every 1 s
   sendTimer = setInterval(sendPosition, SEND_EVERY_MS);
 }
 

@@ -4,7 +4,7 @@ Signalscope is a real-life hide and seek project for CMSC 137. Phones send their
 
 ## Folder layout
 
-- `server/` — C server. One UDP socket for position packets (id, seq, lat, lon, heading for the hunter, every 2 s). One TCP socket for join, sonar, caught, and round start/end.
+- `server/` — C server. One UDP socket for position packets (id, seq, lat, lon, heading for the hunter, every 1 s). One TCP socket for join, sonar, caught, and round start/end.
 - `relay/` — Python WebSocket relay. It forwards messages between the browser and the C server.
 - `client/` — One HTML page. It reads GPS and the compass, plays the hunter's sonar beep, and shows the round screens.
 
@@ -86,7 +86,7 @@ SONAR none no
 ```
 
 - The distance is in meters to the nearest hider who isn't caught, isn't gone, and has sent a position.
-- `yes` means the hunter's heading is within 30° of the direction to that hider. A hunter with no heading always gets `no`.
+- `yes` means the hunter's heading is within 45° of the direction to that hider. A hunter with no heading always gets `no`.
 - `SONAR none no` means there's no hider to point at: no round is running, the hunter has no position yet, or no hider qualifies.
 - A hider who sends `SONAR` gets `ERROR not_authorized`.
 

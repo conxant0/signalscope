@@ -34,7 +34,7 @@
 
 // SIG-7: the hunter "faces" a hider when their heading is this close to
 // the direction of that hider.
-#define FACING_DEGREES 30.0
+#define FACING_DEGREES 45.0
 
 // SIG-16: seconds outside the play area before a player is disqualified.
 #define OUTSIDE_LIMIT_SEC 10.0
