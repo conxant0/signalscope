@@ -19,7 +19,7 @@ const AWAY_HZ = 440;       // lower pitch when facing away
 const BEEP_SEC = 0.08;
 // GPS is off by a few meters, so up close the direction to the hider is
 // basically random. Under this we just say "very close" and use the high tone.
-const VERY_CLOSE_M = 8;
+const VERY_CLOSE_M = 5;
 
 const $ = (id) => document.getElementById(id);
 
@@ -171,7 +171,7 @@ function onSonar(data) {
   }
 
   const interval = beepIntervalMs(data.distance);
-  setEl("sonar-dist", Math.round(data.distance) + " m", "sonar-dist-hero" + (data.distance <= 8 ? " good" : ""));
+  setEl("sonar-dist", Math.round(data.distance) + " m", "sonar-dist-hero" + (data.distance <= 5 ? " good" : ""));
   if (veryClose) {
     setEl("sonar-facing", "Very close!", "tag good");
   } else {
